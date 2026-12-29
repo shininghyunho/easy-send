@@ -58,14 +58,23 @@ class ReceiveTab extends ConsumerWidget {
                 onTap: Platform.isMacOS
                     ? () => Process.run('open', [file.path])
                     : null,
-                trailing: Platform.isMacOS
-                    ? IconButton(
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (Platform.isMacOS)
+                      IconButton(
                         tooltip: 'Finder에서 표시',
                         icon: const Icon(Icons.folder_open_outlined),
                         onPressed: () =>
                             Process.run('open', ['-R', file.path]),
-                      )
-                    : null,
+                      ),
+                    IconButton(
+                      tooltip: '목록에서 지우기',
+                      icon: const Icon(Icons.close),
+                      onPressed: () => controller.removeReceived(file),
+                    ),
+                  ],
+                ),
               ),
           ],
         ],

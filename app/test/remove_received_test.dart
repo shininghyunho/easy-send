@@ -1,0 +1,130 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:easy_send_app/src/app_controller.dart';
+import 'package:easy_send_app/src/providers.dart';
+import 'package:easy_send_app/src/rust/api/easy_send.dart';
+import 'package:easy_send_app/src/rust/frb_generated.dart';
+import 'package:easy_send_app/src/tabs/receive_tab.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Rust 노드 대역. 파일을 받았다는 이벤트만 테스트가 직접 보낸다.
+class _FakeRustApi implements RustLibApi {
+  final saved = StreamController<SavedFileEvent>.broadcast();
+
+  @override
+  Future<NodeStatus> crateApiEasySendNodeStart({
+    required NodeConfig config,
+    required FutureOr<bool> Function(ApprovalRequest) onApproval,
+  }) async =>
+      const NodeStatus(port: 53318, fingerprint: 'abcdef0123456789');
+
+  @override
+  Stream<List<DeviceSnapshot>> crateApiEasySendNodeDeviceEvents() =>
+      const Stream.empty();
+
+  @override
+  Stream<SavedFileEvent> crateApiEasySendNodeSavedEvents() => saved.stream;
+
+  @override
+  Future<List<TrustedDeviceView>> crateApiEasySendTrustList() async => const [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  final messenger = TestWidgetsFlutterBinding.ensureInitialized()
+      .defaultBinaryMessenger;
+  const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+  final api = _FakeRustApi();
+  late Directory dir;
+
+  setUpAll(() => RustLib.initMock(api: api));
+  tearDownAll(RustLib.dispose);
+
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('es-received');
+    File('${dir.path}/settings.json').writeAsStringSync(
+        jsonEncode({'alias': 'me', 'saveDirPath': dir.path}));
+    messenger.setMockMethodCallHandler(pathProvider, (_) async => dir.path);
+  });
+
+  tearDown(() {
+    messenger.setMockMethodCallHandler(pathProvider, null);
+    dir.deleteSync(recursive: true);
+  });
+
+  /// [names]를 순서대로 받은 뒤의 받기 탭을 띄운다. 목록은 최신순이다.
+  Future<void> pumpReceived(WidgetTester tester, List<String> names) async {
+    final controller = (await tester.runAsync(() async {
+      final controller = await AppController.start();
+      for (final name in names) {
+        final file = File('${dir.path}/$name')..writeAsStringSync(name);
+        api.saved.add(SavedFileEvent(path: file.path, fromAlias: 'peer'));
+      }
+      await pumpEventQueue();
+      return controller;
+    }))!;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [appControllerProvider.overrideWithValue(controller)],
+      child: const MaterialApp(home: Scaffold(body: ReceiveTab())),
+    ));
+  }
+
+  List<String> shownNames(WidgetTester tester) => tester
+      .widgetList<ListTile>(find.byType(ListTile))
+      .map((tile) => (tile.title! as Text).data!)
+      .toList();
+
+  Future<void> removeAt(WidgetTester tester, int index) async {
+    final button = find.descendant(
+      of: find.byType(ListTile).at(index),
+      matching: find.byTooltip('목록에서 지우기'),
+    );
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+  }
+
+  testWidgets('X를 누른 항목만 목록에서 사라지고 파일은 남는다', (tester) async {
+    await pumpReceived(tester, ['a.txt', 'b.txt', 'c.txt']);
+    expect(shownNames(tester), ['c.txt', 'b.txt', 'a.txt']);
+
+    await removeAt(tester, 1);
+
+    expect(shownNames(tester), ['c.txt', 'a.txt']);
+    expect(File('${dir.path}/b.txt').readAsStringSync(), 'b.txt');
+  });
+
+  testWidgets('같은 경로로 두 번 받았어도 누른 항목 하나만 사라진다', (tester) async {
+    await pumpReceived(tester, ['a.txt', 'b.txt', 'a.txt']);
+
+    await removeAt(tester, 2);
+
+    expect(shownNames(tester), ['a.txt', 'b.txt']);
+  });
+
+  testWidgets('마지막 항목을 지우면 받은 파일 제목도 사라진다', (tester) async {
+    await pumpReceived(tester, ['a.txt']);
+    expect(find.text('받은 파일'), findsOneWidget);
+
+    await removeAt(tester, 0);
+
+    expect(find.text('받은 파일'), findsNothing);
+    expect(File('${dir.path}/a.txt').existsSync(), isTrue);
+  });
+
+  testWidgets('macOS의 폴더 버튼은 X 버튼 왼쪽에 그대로 있다', (tester) async {
+    await pumpReceived(tester, ['a.txt']);
+
+    expect(
+      tester.getCenter(find.byTooltip('Finder에서 표시')).dx,
+      lessThan(tester.getCenter(find.byTooltip('목록에서 지우기')).dx),
+    );
+  }, skip: !Platform.isMacOS);
+}
