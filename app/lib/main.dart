@@ -57,18 +57,23 @@ class _EasySendAppState extends ConsumerState<EasySendApp> {
   }
 }
 
-class HomeScreen extends StatefulWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _index = 0;
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(sharedFilesProvider, (_, shared) {
+      final hasShare =
+          shared.isLoading || shared.hasError || shared.requireValue.isNotEmpty;
+      if (hasShare) setState(() => _index = 1); // 보내기 탭
+    });
     return Scaffold(
       body: SafeArea(
         child: IndexedStack(
