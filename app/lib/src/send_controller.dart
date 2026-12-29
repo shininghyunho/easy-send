@@ -52,12 +52,17 @@ class SendProgress {
 /// 여기서는 이벤트 스트림을 UI 상태로 매핑만 한다. 동시 1건.
 class SendController extends Notifier<SendProgress?> {
   StreamSubscription<SendEvent>? _sub;
+  Timer? _dismissTimer;
 
   @override
-  SendProgress? build() => null;
+  SendProgress? build() {
+    ref.onDispose(() => _dismissTimer?.cancel());
+    return null;
+  }
 
   Future<void> send(DeviceSnapshot target, List<File> files) async {
     if (state?.inFlight == true) return;
+    _dismissTimer?.cancel();
     state = SendProgress(
       targetAlias: target.alias,
       fileCount: files.length,
@@ -100,6 +105,7 @@ class SendController extends Notifier<SendProgress?> {
       case SendPhase.done:
         state = current.copyWith(
             phase: SendPhase.done, sentBytes: current.totalBytes);
+        _dismissTimer = Timer(const Duration(seconds: 5), dismiss);
       case SendPhase.failed:
         state = current.copyWith(
             phase: SendPhase.failed, message: event.message ?? '전송 실패');
@@ -113,6 +119,7 @@ class SendController extends Notifier<SendProgress?> {
 
   void dismiss() {
     if (state?.inFlight == true) return;
+    _dismissTimer?.cancel();
     state = null;
   }
 }
