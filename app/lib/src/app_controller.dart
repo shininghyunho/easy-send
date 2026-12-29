@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'device_name.dart';
 import 'rust/api/easy_send.dart';
 
 /// MulticastLock(S2)·MediaStore 저장(S3) — Android 전용 네이티브 채널.
@@ -83,15 +84,19 @@ class AppController extends ChangeNotifier {
       );
     }
     // Android는 saveDir가 MediaStore로 옮기기 전 대기 폴더 (S3 — 직접 쓰기 불가)
-    if (Platform.isAndroid) {
-      return AppSettings(alias: 'Android', saveDirPath: '${baseDir.path}/inbox');
-    }
-    final downloads = await getDownloadsDirectory();
-    return AppSettings(
-      alias: Platform.localHostname,
-      saveDirPath: (downloads ?? baseDir).path,
-    );
+    final saveDirPath = Platform.isAndroid
+        ? '${baseDir.path}/inbox'
+        : (await getDownloadsDirectory() ?? baseDir).path;
+    final settings =
+        AppSettings(alias: randomDeviceName(), saveDirPath: saveDirPath);
+    // 바로 저장하지 않으면 앱을 켤 때마다 이름이 바뀐다
+    _saveSettings(baseDir, settings);
+    return settings;
   }
+
+  static void _saveSettings(Directory baseDir, AppSettings settings) =>
+      File('${baseDir.path}/settings.json')
+          .writeAsStringSync(jsonEncode(settings.toJson()));
 
   Future<void> _startServices() async {
     _node = await nodeStart(
@@ -166,8 +171,7 @@ class AppController extends ChangeNotifier {
     try {
       await _restartWith(next);
       // 시작에 성공한 설정만 저장한다 — 잘못된 설정이 남으면 다음 실행 때 앱이 켜지지 않는다
-      File('${_baseDir.path}/settings.json')
-          .writeAsStringSync(jsonEncode(next.toJson()));
+      _saveSettings(_baseDir, next);
     } catch (_) {
       await _restartWith(previous);
       rethrow;

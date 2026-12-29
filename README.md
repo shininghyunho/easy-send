@@ -48,7 +48,7 @@ open /Applications/easy_send_app.app
   <img src="docs/resource/send.png" width="420" alt="보내기 탭 — 발견된 기기 목록">
 </p>
 
-**설정** — 기기 이름(alias)·저장 폴더 변경, 멀티캐스트가 막힌 네트워크를 위한 IP 직접 입력, 신뢰 기기 목록 관리, 앱 버전 확인과 업데이트.
+**설정** — 기기 이름(alias)·저장 폴더 변경, 멀티캐스트가 막힌 네트워크를 위한 IP 직접 입력, 신뢰 기기 목록 관리, 앱 버전 확인과 업데이트. 기기 이름은 처음 실행할 때 `졸린 수달`처럼 무작위로 정해지고, 주사위 버튼으로 다시 뽑을 수 있다.
 
 <p>
   <img src="docs/resource/settings.png" width="420" alt="설정 탭 — alias·저장 폴더·IP 직접 입력·신뢰 기기">
