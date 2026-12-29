@@ -3,11 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:easy_send_app/src/app_controller.dart';
+import 'package:easy_send_app/src/device_name.dart';
 import 'package:easy_send_app/src/providers.dart';
 import 'package:easy_send_app/src/rust/api/easy_send.dart';
 import 'package:easy_send_app/src/rust/frb_generated.dart';
+import 'package:easy_send_app/src/tabs/receive_tab.dart';
 import 'package:easy_send_app/src/tabs/settings_tab.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,6 +66,12 @@ class _FakeAppController extends ChangeNotifier implements AppController {
   AppSettings settings = const AppSettings(alias: 'old', saveDirPath: '/tmp');
   @override
   final trusted = const <TrustedDeviceView>[];
+  @override
+  final recentReceived = <File>[];
+  @override
+  final port = 53318;
+  @override
+  final fingerprint = 'abcdef0123456789';
 
   final applied = <String>[];
   Completer<void> result = Completer();
@@ -112,6 +121,23 @@ void main() {
     Future<void> apply(String alias) => controller
         .applySettings(controller.settings.copyWith(alias: alias))
         .timeout(const Duration(seconds: 2));
+
+    test('저장된 설정이 없으면 무작위 이름을 정하고, 다시 켜도 같은 이름을 쓴다', () async {
+      settingsFile().deleteSync();
+
+      final first = await AppController.start();
+      final second = await AppController.start();
+
+      final words = first.settings.alias.split(' ');
+      expect(deviceNameAdjectives, contains(words.first));
+      expect(deviceNameNouns, contains(words.last));
+      expect(second.settings.alias, first.settings.alias);
+    });
+
+    test('이미 저장한 이름은 바꾸지 않는다', () {
+      expect(controller.settings.alias, 'old');
+      expect(jsonDecode(settingsFile().readAsStringSync())['alias'], 'old');
+    });
 
     test('이벤트가 없어도 새 이름으로 노드를 다시 시작하고 끝난다', () async {
       await apply('new');
@@ -199,5 +225,40 @@ void main() {
       expect(controller.applied, isEmpty);
       expect(find.text('지금 이름과 같습니다'), findsOneWidget);
     });
+
+    testWidgets('무작위 이름 버튼은 입력칸만 채우고, 적용을 눌러야 바뀐다', (tester) async {
+      await applyAlias(tester, 'old');
+      await tester.tap(find.byTooltip('무작위 이름'));
+
+      final name =
+          tester.widget<TextField>(find.byType(TextField).first).controller!.text;
+      expect(deviceNameAdjectives, contains(name.split(' ').first));
+      expect(deviceNameNouns, contains(name.split(' ').last));
+      expect(controller.applied, isEmpty);
+
+      await tester.tap(find.text('적용'));
+      expect(controller.applied, [name]);
+    });
+  });
+
+  testWidgets('가장 긴 무작위 이름도 폭 320 화면의 받기 탭에서 한 줄로 보인다', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.reset);
+    String longest(List<String> words) =>
+        words.reduce((a, b) => b.length > a.length ? b : a);
+    final name =
+        '${longest(deviceNameAdjectives)} ${longest(deviceNameNouns)}';
+    final controller = _FakeAppController()
+      ..settings = AppSettings(alias: name, saveDirPath: '/tmp');
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [appControllerProvider.overrideWithValue(controller)],
+      child: const MaterialApp(home: Scaffold(body: ReceiveTab())),
+    ));
+
+    final paragraph = tester.renderObject<RenderParagraph>(find.text(name));
+    expect(paragraph.getMaxIntrinsicWidth(double.infinity),
+        lessThanOrEqualTo(paragraph.constraints.maxWidth));
   });
 }
