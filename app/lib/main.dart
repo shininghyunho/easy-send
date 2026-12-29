@@ -9,6 +9,8 @@ import 'src/rust/frb_generated.dart';
 import 'src/tabs/receive_tab.dart';
 import 'src/tabs/send_tab.dart';
 import 'src/tabs/settings_tab.dart';
+import 'src/update/update_controller.dart';
+import 'src/update/update_view.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
@@ -66,6 +68,34 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _index = 0;
+  late final AppLifecycleListener _lifecycle;
+  bool _proposing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 앱이 계속 켜져 있을 수 있어, 다른 앱에 있다가 돌아올 때도 확인한다
+    _lifecycle = AppLifecycleListener(onShow: _proposeUpdate);
+    _proposeUpdate();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  Future<void> _proposeUpdate() async {
+    if (_proposing) return;
+    _proposing = true;
+    final updater = ref.read(updateControllerProvider.notifier);
+    final version = await updater.checkOnOpen();
+    if (version != null && mounted) {
+      await showUpdateDialog(context, version);
+      await updater.dismiss(version);
+    }
+    _proposing = false;
+  }
 
   @override
   Widget build(BuildContext context) {
