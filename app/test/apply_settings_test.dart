@@ -135,7 +135,7 @@ void main() {
     });
 
     test('이미 저장한 이름은 바꾸지 않는다', () {
-      expect(controller.settings.alias, 'broken');
+      expect(controller.settings.alias, 'old');
       expect(jsonDecode(settingsFile().readAsStringSync())['alias'], 'old');
     });
 
