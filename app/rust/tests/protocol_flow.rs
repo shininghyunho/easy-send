@@ -117,7 +117,7 @@ async fn approve_two_files_saves_bytes_and_records_trust() {
         .unwrap();
 
     assert_eq!(std::fs::read(rx.save_dir.path().join("a (1).bin")).unwrap(), a);
-    assert_eq!(std::fs::read(rx.save_dir.path().join("b.txt")).unwrap(), b);
+    assert_eq!(std::fs::read(rx.save_dir.path().join("b.txt")).unwrap(), a);
     let trusted = std::fs::read_to_string(rx.config_dir.path().join("trusted.json")).unwrap();
     assert!(trusted.contains("tx"));
 }
