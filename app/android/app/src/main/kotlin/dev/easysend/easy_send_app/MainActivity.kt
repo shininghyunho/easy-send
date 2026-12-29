@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -51,6 +52,14 @@ class MainActivity : FlutterActivity() {
                             result.success(saveToDownloads(call.argument<String>("path")!!))
                         } catch (e: Exception) {
                             result.error("save_failed", e.message, null)
+                        }
+                    }
+                    "installApk" -> {
+                        try {
+                            openInstaller(File(call.argument<String>("path")!!))
+                            result.success(null)
+                        } catch (e: Exception) {
+                            result.error("install_failed", e.message, null)
                         }
                     }
                     else -> result.notImplemented()
@@ -149,6 +158,16 @@ class MainActivity : FlutterActivity() {
         src.copyTo(dest, overwrite = false)
         src.delete()
         return dest.name
+    }
+
+    // 설치 여부는 사용자가 시스템 화면에서 정한다. 서명 키가 지금 앱과 다르면 Android가 거부한다.
+    private fun openInstaller(apk: File) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
+        startActivity(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        )
     }
 
     override fun onDestroy() {

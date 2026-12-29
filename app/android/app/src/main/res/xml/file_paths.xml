@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 설치 화면에 넘길 수 있는 파일을 받아 둔 업데이트 APK로 제한한다. path에는 폴더만 쓸 수 있다 -->
+    <cache-path name="update" path="update/" />
+</paths>

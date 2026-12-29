@@ -9,6 +9,7 @@ import '../device_name.dart';
 import '../format.dart';
 import '../providers.dart';
 import '../rust/api/easy_send.dart';
+import '../update/update_view.dart';
 
 /// PRD 4.1 기본 서비스 포트.
 const _defaultServicePort = 53318;
@@ -138,6 +139,9 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                     controller.removeTrusted(device.fingerprint),
               ),
             ),
+          const Divider(height: 32),
+          Text('앱 정보', style: Theme.of(context).textTheme.titleMedium),
+          const UpdateTile(),
         ],
       ),
     );
