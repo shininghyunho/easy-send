@@ -138,6 +138,12 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 목록에서만 뺀다. 저장된 파일은 그대로 둔다.
+  void removeReceived(File file) {
+    recentReceived.remove(file);
+    notifyListeners();
+  }
+
   Future<void> _exportToDownloads(File saved) async {
     try {
       final name = await _native
