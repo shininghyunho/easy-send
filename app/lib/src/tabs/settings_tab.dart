@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app_controller.dart';
+import '../device_name.dart';
 import '../format.dart';
 import '../providers.dart';
 import '../rust/api/easy_send.dart';
@@ -54,9 +55,14 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
               Expanded(
                 child: TextField(
                   controller: _alias,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: '기기 이름 (alias)',
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      tooltip: '무작위 이름',
+                      icon: const Icon(Icons.casino_outlined),
+                      onPressed: () => _alias.text = randomDeviceName(),
+                    ),
                   ),
                 ),
               ),
