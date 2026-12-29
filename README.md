@@ -6,19 +6,19 @@
 
 ## macOS에 설치하기
 
-macOS 10.15 이상이면 Intel Mac과 Apple Silicon Mac 모두 같은 파일로 설치한다. Flutter나 Rust는 필요 없다.
+macOS 12 이상이면 Intel Mac과 Apple Silicon Mac 모두 같은 파일로 설치한다. Flutter나 Rust는 필요 없다.
 
 1. `⌘ + Space`를 누르고 `터미널`을 입력해 터미널 앱을 연다.
 2. 아래 명령을 전부 복사해 붙여넣고 Enter를 누른다. 앱을 내려받아 응용 프로그램 폴더에 설치하고 실행한다.
 
 ```bash
-curl -fL -o /tmp/easy-send.zip https://github.com/shininghyunho/easy-send/releases/download/v0.1.1/easy-send-v0.1.1-macos.zip &&
+curl -fL -o /tmp/easy-send.zip https://github.com/shininghyunho/easy-send/releases/download/v0.2.0/easy-send-v0.2.0-macos.zip &&
 rm -rf /Applications/easy_send_app.app &&
 ditto -x -k /tmp/easy-send.zip /Applications &&
 open /Applications/easy_send_app.app
 ```
 
-이미 설치돼 있으면 기존 앱을 지우고 v0.1.1로 교체한다. 실행 중이라면 먼저 앱을 종료한다.
+이미 설치돼 있으면 기존 앱을 지우고 v0.2.0으로 교체한다. 실행 중이라면 먼저 앱을 종료한다.
 
 ### 첫 실행
 
