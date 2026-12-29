@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   flutter:
-    runs-on: ubuntu-latest
+    # macOS에서만 실행되는 테스트가 있다
+    runs-on: macos-latest
     timeout-minutes: 10
     defaults:
       run:
