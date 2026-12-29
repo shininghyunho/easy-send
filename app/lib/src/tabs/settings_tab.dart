@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../app_controller.dart';
 import '../format.dart';
 import '../providers.dart';
 import '../rust/api/easy_send.dart';
@@ -22,6 +23,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
   late final TextEditingController _alias;
   final _manualAddress = TextEditingController();
   bool _addingManual = false;
+  bool _applying = false;
 
   @override
   void initState() {
@@ -60,7 +62,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
               ),
               const SizedBox(width: 8),
               FilledButton(
-                onPressed: () => _applyAlias(controller.settings.alias),
+                onPressed: _applying ? null : _applyAlias,
                 child: const Text('적용'),
               ),
             ],
@@ -74,7 +76,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                 ? 'Downloads (고정)'
                 : controller.settings.saveDirPath),
             trailing: OutlinedButton(
-              onPressed: Platform.isAndroid ? null : _pickSaveDir,
+              onPressed: Platform.isAndroid || _applying ? null : _pickSaveDir,
               child: const Text('변경'),
             ),
           ),
@@ -135,22 +137,37 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
     );
   }
 
-  Future<void> _applyAlias(String current) async {
+  Future<void> _applyAlias() async {
     final alias = _alias.text.trim();
-    if (alias.isEmpty || alias == current) return;
-    final controller = ref.read(appControllerProvider);
-    await controller
-        .applySettings(controller.settings.copyWith(alias: alias));
-    _toast('기기 이름을 적용했습니다');
+    final settings = ref.read(appControllerProvider).settings;
+    if (alias.isEmpty) {
+      _toast('기기 이름을 입력하세요');
+      return;
+    }
+    if (alias == settings.alias) {
+      _toast('지금 이름과 같습니다');
+      return;
+    }
+    await _apply(settings.copyWith(alias: alias), '기기 이름을 적용했습니다');
   }
 
   Future<void> _pickSaveDir() async {
     final path = await FilePicker.platform.getDirectoryPath();
     if (path == null) return;
-    final controller = ref.read(appControllerProvider);
-    await controller
-        .applySettings(controller.settings.copyWith(saveDirPath: path));
-    _toast('저장 폴더를 변경했습니다');
+    final settings = ref.read(appControllerProvider).settings;
+    await _apply(settings.copyWith(saveDirPath: path), '저장 폴더를 변경했습니다');
+  }
+
+  Future<void> _apply(AppSettings next, String successMessage) async {
+    setState(() => _applying = true);
+    try {
+      await ref.read(appControllerProvider).applySettings(next);
+      _toast(successMessage);
+    } catch (_) {
+      _toast('설정을 적용하지 못했습니다');
+    } finally {
+      if (mounted) setState(() => _applying = false);
+    }
   }
 
   Future<void> _addManualDevice() async {
