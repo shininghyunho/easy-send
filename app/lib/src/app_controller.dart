@@ -151,18 +151,32 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _stopServices() async {
-    await _deviceSub?.cancel();
-    await _savedSub?.cancel();
+    // FRB 스트림의 취소는 다음 이벤트가 오거나 노드가 멈춰야 끝난다.
+    // 여기서 기다리면 아래 nodeStop에 도달하지 못한다. 이벤트 전달은 즉시 멈춘다.
+    unawaited(_deviceSub?.cancel());
+    unawaited(_savedSub?.cancel());
     _deviceSub = null;
     _savedSub = null;
     await nodeStop();
   }
 
+  /// 실패하면 이전 설정으로 노드를 다시 시작하고 오류를 던진다.
   Future<void> applySettings(AppSettings next) async {
-    _settings = next;
-    File('${_baseDir.path}/settings.json')
-        .writeAsStringSync(jsonEncode(next.toJson()));
+    final previous = _settings;
+    try {
+      await _restartWith(next);
+      // 시작에 성공한 설정만 저장한다 — 잘못된 설정이 남으면 다음 실행 때 앱이 켜지지 않는다
+      File('${_baseDir.path}/settings.json')
+          .writeAsStringSync(jsonEncode(next.toJson()));
+    } catch (_) {
+      await _restartWith(previous);
+      rethrow;
+    }
+  }
+
+  Future<void> _restartWith(AppSettings settings) async {
     await _stopServices();
+    _settings = settings;
     await _startServices();
   }
 
