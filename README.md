@@ -4,6 +4,27 @@
 
 "서버 없음"은 서버가 없다는 뜻이 아니라 **서버가 각 기기 안에 내장**되어 외부 인프라·인터넷 없이 LAN 직통으로 전송된다는 뜻이다. 모든 기기가 송신·수신 양쪽 다 가능한 대칭 구조다.
 
+## macOS에 설치하기
+
+macOS 10.15 이상이면 Intel Mac과 Apple Silicon Mac 모두 같은 파일로 설치한다. Flutter나 Rust는 필요 없다.
+
+1. `⌘ + Space`를 누르고 `터미널`을 입력해 터미널 앱을 연다.
+2. 아래 명령을 전부 복사해 붙여넣고 Enter를 누른다. 앱을 내려받아 응용 프로그램 폴더에 설치하고 실행한다.
+
+```bash
+curl -fL -o /tmp/easy-send.zip https://github.com/shininghyunho/easy-send/releases/download/v0.1.1/easy-send-v0.1.1-macos.zip &&
+rm -rf /Applications/easy_send_app.app &&
+ditto -x -k /tmp/easy-send.zip /Applications &&
+open /Applications/easy_send_app.app
+```
+
+이미 설치돼 있으면 기존 앱을 지우고 v0.1.1로 교체한다. 실행 중이라면 먼저 앱을 종료한다.
+
+### 첫 실행
+
+- 로컬 네트워크 접근이나 들어오는 네트워크 연결을 허용할지 묻는 창이 뜨면 **허용**을 누른다. 거부하면 다른 기기를 찾거나 파일을 받을 수 없다.
+- **받기** 탭에 내 기기 이름과 수신 대기 상태가 보이면 설치가 끝난 것이다. 파일을 주고받으려면 상대 기기에도 easy-send를 설치하고 같은 Wi-Fi에서 실행한다.
+
 ## 화면 (3탭)
 
 **받기 (홈)** — 내 기기 이름·지문과 수신 대기 상태를 보여준다. 다른 기기가 전송을 요청하면 승인 다이얼로그(파일 목록·크기·새 기기 뱃지)가 뜬다.
