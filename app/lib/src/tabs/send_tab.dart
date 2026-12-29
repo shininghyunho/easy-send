@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../approval_dialog.dart';
@@ -19,6 +20,7 @@ class SendTab extends ConsumerWidget {
     final discovered = ref.watch(discoveredDevicesProvider).value ??
         controller.currentDevices;
     final progress = ref.watch(sendControllerProvider);
+    final shared = ref.watch(sharedFilesProvider);
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
@@ -27,6 +29,7 @@ class SendTab extends ConsumerWidget {
           padding: const EdgeInsets.all(16),
           children: [
             if (progress != null) _ProgressCard(progress: progress),
+            _SharedFilesCard(shared: shared),
             Row(
               children: [
                 Text('기기', style: Theme.of(context).textTheme.titleMedium),
@@ -55,7 +58,9 @@ class SendTab extends ConsumerWidget {
                 title: Text(device.alias),
                 subtitle: Text('${device.ip}:${device.port}'),
                 trailing: const Icon(Icons.send),
-                onTap: () => _pickAndSend(context, ref, device),
+                onTap: shared.isLoading
+                    ? null
+                    : () => _pickAndSend(context, ref, device),
               ),
           ],
         );
@@ -82,9 +87,8 @@ class SendTab extends ConsumerWidget {
           const SnackBar(content: Text('전송이 이미 진행 중입니다')));
       return;
     }
-    final result = await FilePicker.platform.pickFiles(allowMultiple: true);
-    final files =
-        (result?.paths ?? const []).whereType<String>().map(File.new).toList();
+    final shared = ref.read(sharedFilesProvider).value ?? const [];
+    final files = shared.isNotEmpty ? shared : await _pickFiles();
     if (files.isEmpty) return;
 
     if (await controller.isTrusted(device.fingerprint) == false) {
@@ -95,6 +99,55 @@ class SendTab extends ConsumerWidget {
       await controller.addTrusted(device.fingerprint, device.alias);
     }
     ref.read(sendControllerProvider.notifier).send(device, files);
+    if (shared.isNotEmpty) ref.read(sharedFilesProvider.notifier).clear();
+  }
+
+  Future<List<File>> _pickFiles() async {
+    final result = await FilePicker.platform.pickFiles(allowMultiple: true);
+    return (result?.paths ?? const [])
+        .whereType<String>()
+        .map(File.new)
+        .toList();
+  }
+}
+
+class _SharedFilesCard extends ConsumerWidget {
+  const _SharedFilesCard({required this.shared});
+
+  final AsyncValue<List<File>> shared;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (String title, String? subtitle) = switch (shared) {
+      AsyncValue(isLoading: true) => ('공유한 파일을 준비하는 중…', null),
+      AsyncValue(:final error?) => (
+          error is PlatformException ? error.message ?? '$error' : '$error',
+          null
+        ),
+      AsyncValue(:final value) => (
+          '공유한 파일 ${value?.length ?? 0}개 — 보낼 기기를 선택하세요',
+          value?.map((f) => f.uri.pathSegments.last).join(', ')
+        ),
+    };
+    if (shared case AsyncData(value: [], isLoading: false)) {
+      return const SizedBox.shrink();
+    }
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: ListTile(
+        title: Text(title),
+        subtitle: subtitle == null
+            ? null
+            : Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+        trailing: shared.isLoading
+            ? null
+            : IconButton(
+                tooltip: '공유 취소',
+                icon: const Icon(Icons.close),
+                onPressed: ref.read(sharedFilesProvider.notifier).clear,
+              ),
+      ),
+    );
   }
 }
 

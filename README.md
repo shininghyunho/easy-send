@@ -33,7 +33,7 @@ open /Applications/easy_send_app.app
   <img src="docs/resource/receive.png" width="420" alt="받기 탭 — 수신 대기 상태">
 </p>
 
-**보내기** — 같은 네트워크에서 발견된 기기 목록. 기기를 고르고 파일을 선택하면 전송 진행률이 표시된다.
+**보내기** — 같은 네트워크에서 발견된 기기 목록. 기기를 고르고 파일을 선택하면 전송 진행률이 표시된다. Android에서는 갤러리 등 다른 앱의 공유 메뉴에서 easy-send를 골라 파일을 넘길 수도 있다.
 
 <p>
   <img src="docs/resource/send.png" width="420" alt="보내기 탭 — 발견된 기기 목록">
