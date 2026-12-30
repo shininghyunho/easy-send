@@ -103,7 +103,10 @@ class SendTab extends ConsumerWidget {
       if (context.mounted == false) return;
       final trusted = await showTrustConfirmDialog(context,
           alias: device.alias, fingerprint: device.fingerprint);
-      if (trusted != true) return;
+      if (trusted != true) {
+        ref.read(sendControllerProvider.notifier).clearPickedCopies();
+        return;
+      }
       await controller.addTrusted(device.fingerprint, device.alias);
     }
     ref.read(sendControllerProvider.notifier).send(device, files);
