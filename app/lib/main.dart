@@ -71,6 +71,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _index = 0;
   late final AppLifecycleListener _lifecycle;
   bool _proposing = false;
+  late final ValueNotifier<ReceiveProgress?> _receiving;
+  bool _wasReceiving = false;
 
   @override
   void initState() {
@@ -78,12 +80,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     // 앱이 계속 켜져 있을 수 있어, 다른 앱에 있다가 돌아올 때도 확인한다
     _lifecycle = AppLifecycleListener(onShow: _proposeUpdate);
     _proposeUpdate();
+    _receiving = ref.read(appControllerProvider).receiving
+      ..addListener(_onReceiving);
   }
 
   @override
   void dispose() {
+    _receiving.removeListener(_onReceiving);
     _lifecycle.dispose();
     super.dispose();
+  }
+
+  /// 받기 시작할 때 한 번만 옮긴다. 받는 중에 사용자가 고른 탭은 그대로 둔다.
+  void _onReceiving() {
+    final isReceiving = _receiving.value != null;
+    if (isReceiving && !_wasReceiving) setState(() => _index = 0); // 받기 탭
+    _wasReceiving = isReceiving;
   }
 
   Future<void> _proposeUpdate() async {
