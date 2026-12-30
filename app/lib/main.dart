@@ -49,6 +49,7 @@ class _EasySendAppState extends ConsumerState<EasySendApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'easy-send',
+      debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
       theme: ThemeData(
         colorSchemeSeed: Colors.teal,
