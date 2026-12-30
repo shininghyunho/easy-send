@@ -135,4 +135,13 @@ void main() {
       lessThan(tester.getCenter(find.byTooltip('목록에서 지우기')).dx),
     );
   }, skip: !Platform.isMacOS);
+
+  testWidgets('Windows의 폴더 버튼은 X 버튼 왼쪽에 있다', (tester) async {
+    await pumpReceived(tester, ['a.txt']);
+
+    expect(
+      tester.getCenter(find.byTooltip('탐색기에서 표시')).dx,
+      lessThan(tester.getCenter(find.byTooltip('목록에서 지우기')).dx),
+    );
+  }, skip: !Platform.isWindows);
 }

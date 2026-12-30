@@ -51,3 +51,28 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: cargo test --locked
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter test
+      - run: cargo test --locked
+        working-directory: app/rust
+      - run: flutter build windows --release
+      # Windows PC에서 개발 도구 없이 실행해 볼 수 있게 올린다
+      - uses: actions/upload-artifact@v7
+        with:
+          name: easy-send-windows
+          path: app/build/windows/x64/runner/Release
+          if-no-files-found: error
+          retention-days: 7

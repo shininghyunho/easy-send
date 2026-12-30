@@ -294,6 +294,23 @@ async fn handle_cancel(
     status(StatusCode::NOT_FOUND)
 }
 
+// Windows가 파일 이름으로 받지 않는 글자는 _로 바꾸고, 장치 이름(NUL, COM1 등)에는 _를 붙인다
+fn windows_safe_name(name: &str) -> String {
+    let replaced: String = name
+        .chars()
+        .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
+        .collect();
+    // 이름 끝의 점과 공백은 Windows가 없앤다
+    let trimmed = replaced.trim_end_matches(['.', ' ']);
+    let device = trimmed.split('.').next().unwrap_or_default().trim_end().to_uppercase();
+    let is_port = (device.starts_with("COM") || device.starts_with("LPT"))
+        && matches!(device.as_bytes()[3..], [b'1'..=b'9']);
+    if trimmed.is_empty() || is_port || ["CON", "PRN", "AUX", "NUL"].contains(&device.as_str()) {
+        return format!("_{trimmed}");
+    }
+    trimmed.to_string()
+}
+
 // 바디를 저장 폴더에 쓴다. 같은 이름이 있으면 "name (1).ext" 식 번호 부여 (덮어쓰기 금지, 4.3)
 async fn save_body(save_dir: &Path, meta: &FileMeta, mut body: Incoming) -> Result<PathBuf> {
     // 경로 조작 차단 — 파일명 성분만 사용
@@ -301,6 +318,7 @@ async fn save_body(save_dir: &Path, meta: &FileMeta, mut body: Incoming) -> Resu
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "unnamed".to_string());
+    let name = if cfg!(windows) { windows_safe_name(&name) } else { name };
     let target = resolve_collision(save_dir, &name);
 
     let mut file = tokio::fs::File::create(&target).await?;
@@ -396,4 +414,27 @@ fn json<T: serde::Serialize>(value: &T) -> Result<Response<Full<Bytes>>> {
     Ok(Response::builder()
         .header(hyper::header::CONTENT_TYPE, "application/json")
         .body(Full::from(serde_json::to_vec(value)?))?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::windows_safe_name;
+
+    #[test]
+    fn windows_safe_name_replaces_only_unusable_names() {
+        for (name, expected) in [
+            ("보고서 (1).txt", "보고서 (1).txt"),
+            ("a<b>c:d\"e/f\\g|h?i*j.txt", "a_b_c_d_e_f_g_h_i_j.txt"),
+            ("a\tb.txt", "a_b.txt"),
+            ("끝에 점과 공백. .", "끝에 점과 공백"),
+            ("...", "_"),
+            ("NUL", "_NUL"),
+            ("con.tar.gz", "_con.tar.gz"),
+            ("COM1.txt", "_COM1.txt"),
+            ("COM10.txt", "COM10.txt"),
+            ("console.txt", "console.txt"),
+        ] {
+            assert_eq!(windows_safe_name(name), expected, "{name:?}");
+        }
+    }
 }

@@ -6,6 +6,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../format.dart';
 import '../providers.dart';
 
+final _canOpenFiles = Platform.isMacOS || Platform.isWindows;
+
+void _openFile(File file) =>
+    Process.run(Platform.isWindows ? 'explorer' : 'open', [file.path]);
+
+void _showInFolder(File file) => Platform.isWindows
+    ? Process.run('explorer', ['/select,', file.path])
+    : Process.run('open', ['-R', file.path]);
+
 class ReceiveTab extends ConsumerWidget {
   const ReceiveTab({super.key});
 
@@ -60,19 +69,17 @@ class ReceiveTab extends ConsumerWidget {
                 title: Text(file.uri.pathSegments.last),
                 subtitle: Text(file.parent.path,
                     maxLines: 1, overflow: TextOverflow.ellipsis),
-                // `open`은 macOS 전용 — Android는 open_filex 도입 여부 판단 전까지 미지원
-                onTap: Platform.isMacOS
-                    ? () => Process.run('open', [file.path])
-                    : null,
+                // Android는 open_filex 도입 여부 판단 전까지 미지원
+                onTap: _canOpenFiles ? () => _openFile(file) : null,
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (Platform.isMacOS)
+                    if (_canOpenFiles)
                       IconButton(
-                        tooltip: 'Finder에서 표시',
+                        tooltip:
+                            Platform.isWindows ? '탐색기에서 표시' : 'Finder에서 표시',
                         icon: const Icon(Icons.folder_open_outlined),
-                        onPressed: () =>
-                            Process.run('open', ['-R', file.path]),
+                        onPressed: () => _showInFolder(file),
                       ),
                     IconButton(
                       tooltip: '목록에서 지우기',

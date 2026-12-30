@@ -24,6 +24,11 @@ final appVersionProvider = FutureProvider<String>(
 final updateControllerProvider =
     NotifierProvider<UpdateController, UpdateState>(UpdateController.new);
 
+/// 릴리스에 설치 파일을 올리는 플랫폼에서만 업데이트할 수 있다.
+bool get canUpdate =>
+    defaultTargetPlatform == TargetPlatform.android ||
+    defaultTargetPlatform == TargetPlatform.macOS;
+
 enum UpdateStep { idle, checking, latest, downloading, ready, copied, failed }
 
 class UpdateState {
@@ -96,6 +101,7 @@ class UpdateController extends Notifier<UpdateState> {
 
   /// 앱을 열 때마다 부른다. 지금 제안할 새 버전이 있으면 돌려준다.
   Future<String?> checkOnOpen() async {
+    if (!canUpdate) return null;
     try {
       final current = await ref.read(appVersionProvider.future);
       final file = await _dismissedFile();

@@ -268,9 +268,11 @@ class AppController extends ChangeNotifier {
     }
     final path = await FilePicker.platform.getDirectoryPath();
     if (path == null) return null;
-    // 권한은 폴더를 고른 이번 실행에만 있으므로 지금 보관해야 한다
-    final bookmark = await _native
-        .invokeMethod<String>('createFolderBookmark', {'path': path});
+    // macOS의 권한은 폴더를 고른 이번 실행에만 있으므로 지금 보관해야 한다
+    final bookmark = defaultTargetPlatform == TargetPlatform.macOS
+        ? await _native
+            .invokeMethod<String>('createFolderBookmark', {'path': path})
+        : null;
     return _settings.withSaveDir(path, bookmark);
   }
 
