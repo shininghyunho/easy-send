@@ -6,7 +6,7 @@ use crate::core::protocol::{
 use crate::core::security::{Identity, TrustStore};
 use anyhow::Result;
 use futures_util::future::BoxFuture;
-use http_body_util::{BodyExt, Full};
+use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
@@ -19,6 +19,9 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
+
+// 거절한 업로드에서 읽고 버리는 최대 바이트
+const REJECTED_BODY_LIMIT: usize = 64 * 1024;
 
 // 승인 다이얼로그에 보여줄 요청 내용
 pub struct TransferRequest {
@@ -236,19 +239,22 @@ async fn handle_upload(
         query.get("token").cloned().unwrap_or_default(),
     );
 
-    let (meta, from_alias) = {
-        let state = shared.state.lock().unwrap();
-        let State::Sending(session) = &*state else {
-            return status(StatusCode::NOT_FOUND);
-        };
-        let valid = session.id == session_id
-            && token.is_empty() == false
-            && session.tokens.get(&file_id) == Some(&token)
-            && session.received.contains(&file_id) == false;
-        if valid == false {
-            return status(StatusCode::NOT_FOUND);
+    let accepted = match &*shared.state.lock().unwrap() {
+        State::Sending(session)
+            if session.id == session_id
+                && token.is_empty() == false
+                && session.tokens.get(&file_id) == Some(&token)
+                && session.received.contains(&file_id) == false =>
+        {
+            Some((session.files[&file_id].clone(), session.from_alias.clone()))
         }
-        (session.files[&file_id].clone(), session.from_alias.clone())
+        _ => None,
+    };
+    let Some((meta, from_alias)) = accepted else {
+        // 읽지 않은 바디를 두고 닫으면 연결이 강제로 끊겨 송신자가 404를 못 받을 수 있다 (Windows 실측).
+        // 큰 파일을 끝까지 받지는 않도록 읽는 양을 제한한다
+        let _ = Limited::new(req.into_body(), REJECTED_BODY_LIMIT).collect().await;
+        return status(StatusCode::NOT_FOUND);
     };
 
     match save_body(&shared.save_dir, &meta, req.into_body()).await {
