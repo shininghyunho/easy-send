@@ -117,12 +117,16 @@ class Glass extends StatelessWidget {
     super.key,
     this.shape = const TicketBorder(),
     this.blur = false,
+    this.clear = false,
     this.padding = EdgeInsets.zero,
     required this.child,
   });
 
   final ShapeBorder shape;
   final bool blur;
+
+  /// 뒤의 내용이 더 잘 비치게 할지 여부.
+  final bool clear;
   final EdgeInsets padding;
   final Widget child;
 
@@ -131,12 +135,14 @@ class Glass extends StatelessWidget {
     final glass = DecoratedBox(
       decoration: ShapeDecoration(
         shape: shape,
-        color: Colors.white.withValues(alpha: .62),
-        shadows: const [
+        color: Colors.white.withValues(alpha: clear ? .14 : .62),
+        shadows: [
           BoxShadow(
-            color: Color(0x1F145A42),
-            offset: Offset(0, 8),
+            color: const Color(0x1F145A42),
+            offset: const Offset(0, 8),
             blurRadius: 20,
+            // 투명한 유리는 그림자가 안쪽에 비쳐 탁해지지 않게 바깥에만 그린다
+            blurStyle: clear ? BlurStyle.outer : BlurStyle.normal,
           ),
         ],
       ),
@@ -152,7 +158,8 @@ class Glass extends StatelessWidget {
           child: ClipPath(
             clipper: ShapeBorderClipper(shape: shape),
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+              filter: ImageFilter.blur(
+                  sigmaX: clear ? 5 : 16, sigmaY: clear ? 5 : 16),
               child: const SizedBox.expand(),
             ),
           ),
@@ -233,8 +240,11 @@ class GlassNavBar extends StatelessWidget {
             child: MediaQuery.withClampedTextScaling(
               maxScaleFactor: 1.3,
               child: Glass(
-                shape: const TicketBorder(radius: 34),
+                shape: StadiumBorder(
+                  side: BorderSide(color: Colors.white.withValues(alpha: .8)),
+                ),
                 blur: true,
+                clear: true,
                 padding: const EdgeInsets.all(4),
                 child: Row(
                   children: [
@@ -254,13 +264,13 @@ class GlassNavBar extends StatelessWidget {
       BuildContext context, int index, ({IconData icon, String label}) tab) {
     final colors = Theme.of(context).colorScheme;
     final selected = index == selectedIndex;
-    final color = selected ? colors.onPrimary : colors.onSurface;
+    final color = selected ? colors.primary : colors.onSurface;
     final radius = BorderRadius.circular(30);
     return Semantics(
       selected: selected,
       child: Ink(
         decoration: BoxDecoration(
-          color: selected ? colors.primary : null,
+          color: selected ? Colors.white.withValues(alpha: .7) : null,
           borderRadius: radius,
         ),
         child: InkWell(
