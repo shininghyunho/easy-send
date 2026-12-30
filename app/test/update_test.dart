@@ -46,6 +46,10 @@ class _FakeAppController extends ChangeNotifier implements AppController {
   @override
   final trusted = const <TrustedDeviceView>[];
   @override
+  final saveFolderLabel = '/tmp';
+  @override
+  final saveFolderUnavailable = false;
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

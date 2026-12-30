@@ -39,10 +39,16 @@ class ReceiveTab extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            '저장 폴더: ${Platform.isAndroid ? 'Downloads' : controller.settings.saveDirPath}',
+            '저장 폴더: ${controller.saveFolderLabel}',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall,
           ),
+          if (controller.saveFolderUnavailable)
+            Text(
+              saveFolderUnavailableMessage,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           if (controller.recentReceived.isNotEmpty) ...[
             const SizedBox(height: 32),
             Text('받은 파일', style: Theme.of(context).textTheme.titleMedium),
