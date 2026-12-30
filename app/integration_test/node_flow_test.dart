@@ -25,6 +25,7 @@ void main() {
   // FRB 스트림은 suite 전체에서 1회 구독 유지 — 테스트 중 cancel은
   // Rust 쪽 다음 이벤트까지 완료되지 않을 수 있어 피한다
   final savedEvents = <SavedFileEvent>[];
+  final receiveEvents = <ReceiveProgress?>[];
 
   Uint8List payloadOf(int bytes, int seed) {
     final rng = Random(seed);
@@ -77,6 +78,7 @@ void main() {
       debugPrint('[node] 저장 이벤트: ${event.path}');
       savedEvents.add(event);
     });
+    nodeReceiveEvents().listen(receiveEvents.add);
   });
 
   tearDownAll(() async {
@@ -112,6 +114,18 @@ void main() {
     debugPrint('[test1] 저장 이벤트 ${savedEvents.length}건');
     expect(savedEvents.single.fromAlias, 'cli-peer');
     expect(savedEvents.single.path, saved.path);
+
+    // 마지막 값만 전달하므로 중간 값의 개수는 매번 다르다
+    while (receiveEvents.last != null && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(receiveEvents.last, isNull);
+    final progress = receiveEvents.nonNulls.last;
+    expect(progress.fromAlias, 'cli-peer');
+    expect(progress.fileName, 'sample.bin');
+    expect((progress.fileIndex, progress.fileCount), (0, 1));
+    expect(progress.receivedBytes, inInclusiveRange(0, payload.length));
+    expect(progress.totalBytes, payload.length);
 
     final trusted =
         await trustList().timeout(const Duration(seconds: 10));

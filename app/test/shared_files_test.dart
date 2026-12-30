@@ -6,6 +6,7 @@ import 'package:easy_send_app/src/app_controller.dart';
 import 'package:easy_send_app/src/providers.dart';
 import 'package:easy_send_app/src/rust/api/easy_send.dart';
 import 'package:easy_send_app/src/send_controller.dart';
+import 'package:easy_send_app/src/widgets/glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +23,10 @@ const _device = DeviceSnapshot(
 
 /// 실제 AppController는 Rust 노드가 있어야 만들 수 있어 화면이 읽는 값만 채운다.
 class _FakeAppController extends ChangeNotifier implements AppController {
+  @override
+  final deviceType = 'mobile';
+  @override
+  final receiving = ValueNotifier<ReceiveProgress?>(null);
   @override
   final settings = const AppSettings(alias: 'phone', saveDirPath: '/tmp');
   @override
@@ -82,7 +87,7 @@ void main() {
       );
 
   int selectedTab(WidgetTester tester) => tester
-      .widget<NavigationBar>(find.byType(NavigationBar))
+      .widget<GlassNavBar>(find.byType(GlassNavBar))
       .selectedIndex;
 
   testWidgets('공유 없이 열면 받기 탭이고 공유 카드가 없다', (tester) async {

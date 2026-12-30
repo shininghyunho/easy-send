@@ -50,6 +50,10 @@ class _FakeRustApi implements RustLibApi {
       const Stream.empty();
 
   @override
+  Stream<ReceiveProgress?> crateApiEasySendNodeReceiveEvents() =>
+      const Stream.empty();
+
+  @override
   Stream<SavedFileEvent> crateApiEasySendNodeSavedEvents() => saved.stream;
 
   @override

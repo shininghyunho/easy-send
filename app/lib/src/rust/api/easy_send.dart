@@ -8,7 +8,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `approval_request_of`, `current`, `failed`, `of`, `send_failure_message`, `snapshot_of`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Node`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `eq`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `eq`
 
 Future<NodeStatus> nodeStart({
   required NodeConfig config,
@@ -28,6 +28,9 @@ Stream<List<DeviceSnapshot>> nodeDeviceEvents() =>
 
 Stream<SavedFileEvent> nodeSavedEvents() =>
     RustLib.instance.api.crateApiEasySendNodeSavedEvents();
+
+Stream<ReceiveProgress?> nodeReceiveEvents() =>
+    RustLib.instance.api.crateApiEasySendNodeReceiveEvents();
 
 Future<List<TrustedDeviceView>> trustList() =>
     RustLib.instance.api.crateApiEasySendTrustList();
@@ -197,6 +200,49 @@ class NodeStatus {
           runtimeType == other.runtimeType &&
           port == other.port &&
           fingerprint == other.fingerprint;
+}
+
+class ReceiveProgress {
+  final String fromAlias;
+  final String fromDeviceType;
+  final int fileIndex;
+  final int fileCount;
+  final String fileName;
+  final PlatformInt64 receivedBytes;
+  final PlatformInt64 totalBytes;
+
+  const ReceiveProgress({
+    required this.fromAlias,
+    required this.fromDeviceType,
+    required this.fileIndex,
+    required this.fileCount,
+    required this.fileName,
+    required this.receivedBytes,
+    required this.totalBytes,
+  });
+
+  @override
+  int get hashCode =>
+      fromAlias.hashCode ^
+      fromDeviceType.hashCode ^
+      fileIndex.hashCode ^
+      fileCount.hashCode ^
+      fileName.hashCode ^
+      receivedBytes.hashCode ^
+      totalBytes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReceiveProgress &&
+          runtimeType == other.runtimeType &&
+          fromAlias == other.fromAlias &&
+          fromDeviceType == other.fromDeviceType &&
+          fileIndex == other.fileIndex &&
+          fileCount == other.fileCount &&
+          fileName == other.fileName &&
+          receivedBytes == other.receivedBytes &&
+          totalBytes == other.totalBytes;
 }
 
 class SavedFileEvent {

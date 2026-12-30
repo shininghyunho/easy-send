@@ -7,6 +7,7 @@ import 'package:easy_send_app/src/providers.dart';
 import 'package:easy_send_app/src/rust/api/easy_send.dart';
 import 'package:easy_send_app/src/rust/frb_generated.dart';
 import 'package:easy_send_app/src/tabs/receive_tab.dart';
+import 'package:easy_send_app/src/widgets/tickets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,6 +37,10 @@ class _FakeRustApi implements RustLibApi {
 
   @override
   Stream<List<DeviceSnapshot>> crateApiEasySendNodeDeviceEvents() =>
+      const Stream.empty();
+
+  @override
+  Stream<ReceiveProgress?> crateApiEasySendNodeReceiveEvents() =>
       const Stream.empty();
 
   @override
@@ -86,19 +91,27 @@ void main() {
   }
 
   List<String> shownNames(WidgetTester tester) => tester
-      .widgetList<ListTile>(find.byType(ListTile))
-      .map((tile) => (tile.title! as Text).data!)
+      .widgetList<ListTicket>(find.byType(ListTicket))
+      .map((ticket) => ticket.title)
       .toList();
 
   Future<void> removeAt(WidgetTester tester, int index) async {
     final button = find.descendant(
-      of: find.byType(ListTile).at(index),
+      of: find.byType(ListTicket).at(index),
       matching: find.byTooltip('목록에서 지우기'),
     );
     await tester.ensureVisible(button);
     await tester.tap(button);
     await tester.pump();
   }
+
+  String folderName() => dir.path.split(Platform.pathSeparator).last;
+
+  testWidgets('티켓과 받은 파일에는 전체 경로 대신 폴더 이름만 보인다', (tester) async {
+    await pumpReceived(tester, ['a.txt']);
+
+    expect(find.text(folderName()), findsNWidgets(2));
+  });
 
   testWidgets('X를 누른 항목만 목록에서 사라지고 파일은 남는다', (tester) async {
     await pumpReceived(tester, ['a.txt', 'b.txt', 'c.txt']);
@@ -171,7 +184,7 @@ void main() {
         return selectedInExplorer();
       });
 
-      expect(selected, endsWith('${dir.uri.pathSegments[dir.uri.pathSegments.length - 2]}\\$name'));
+      expect(selected, endsWith('${folderName()}\\$name'));
     }, skip: !Platform.isWindows);
   }
 }

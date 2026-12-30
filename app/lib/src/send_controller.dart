@@ -3,11 +3,13 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'format.dart';
 import 'rust/api/easy_send.dart';
 
 class SendProgress {
   const SendProgress({
     required this.targetAlias,
+    required this.targetDeviceType,
     required this.fileCount,
     required this.fileIndex,
     required this.currentFileName,
@@ -18,6 +20,7 @@ class SendProgress {
   });
 
   final String targetAlias;
+  final String targetDeviceType;
   final int fileCount;
   final int fileIndex;
   final String currentFileName;
@@ -25,6 +28,11 @@ class SendProgress {
   final int totalBytes;
   final SendPhase phase;
   final String? message;
+
+  /// 0~1. 빈 파일만 보낼 때도 끝나면 1이다.
+  double get ratio => phase == SendPhase.done
+      ? 1
+      : transferRatio(sentBytes, totalBytes);
 
   bool get inFlight =>
       phase == SendPhase.waitingApproval || phase == SendPhase.uploading;
@@ -38,6 +46,7 @@ class SendProgress {
   }) =>
       SendProgress(
         targetAlias: targetAlias,
+        targetDeviceType: targetDeviceType,
         fileCount: fileCount,
         fileIndex: fileIndex ?? this.fileIndex,
         currentFileName: currentFileName ?? this.currentFileName,
@@ -65,6 +74,7 @@ class SendController extends Notifier<SendProgress?> {
     _dismissTimer?.cancel();
     state = SendProgress(
       targetAlias: target.alias,
+      targetDeviceType: target.deviceType,
       fileCount: files.length,
       fileIndex: 0,
       currentFileName: files.first.uri.pathSegments.last,
@@ -95,6 +105,7 @@ class SendController extends Notifier<SendProgress?> {
       case SendPhase.uploading:
         state = SendProgress(
           targetAlias: current.targetAlias,
+          targetDeviceType: current.targetDeviceType,
           fileCount: event.fileCount,
           fileIndex: event.fileIndex,
           currentFileName: event.fileName,
@@ -107,11 +118,10 @@ class SendController extends Notifier<SendProgress?> {
             phase: SendPhase.done, sentBytes: current.totalBytes);
         _dismissTimer = Timer(const Duration(seconds: 5), dismiss);
       case SendPhase.failed:
-        state = current.copyWith(
-            phase: SendPhase.failed, message: event.message ?? '전송 실패');
-      case SendPhase.canceled:
         state =
-            current.copyWith(phase: SendPhase.canceled, message: '전송을 취소했습니다');
+            current.copyWith(phase: SendPhase.failed, message: event.message);
+      case SendPhase.canceled:
+        state = current.copyWith(phase: SendPhase.canceled);
     }
   }
 

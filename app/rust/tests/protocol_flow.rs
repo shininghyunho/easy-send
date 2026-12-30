@@ -2,7 +2,7 @@
 // Rust 재구현용 회귀망. 인터랩(Go CLI·앱)으로는 에러 경로 재현이 느리거나 불안정하다.
 use rust_lib_easy_send_app::core::protocol::{FileMeta, PeerInfo};
 use rust_lib_easy_send_app::core::security::{Identity, TrustStore};
-use rust_lib_easy_send_app::core::transfer::recv::Receiver;
+use rust_lib_easy_send_app::core::transfer::recv::{IncomingProgress, Receiver};
 use rust_lib_easy_send_app::core::transfer::send::Sender;
 use std::collections::HashMap;
 use std::path::Path;
@@ -10,11 +10,39 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
 
+// 끊김 테스트가 오래 걸리지 않게 줄인 값
+const IDLE_TIMEOUT: Duration = Duration::from_millis(500);
+
+type ProgressLog = Arc<Mutex<Vec<Option<IncomingProgress>>>>;
+
 struct TestReceiver {
     receiver: Receiver,
     fingerprint: String,
     save_dir: TempDir,
     config_dir: TempDir,
+    progress: ProgressLog,
+}
+
+impl TestReceiver {
+    // 받는 중이면 받은 바이트, 대기로 돌아간 알림이면 None
+    fn received_bytes(&self) -> Vec<Option<u64>> {
+        let log = self.progress.lock().unwrap();
+        log.iter().map(|p| p.as_ref().map(|p| p.received_bytes)).collect()
+    }
+
+    async fn wait_until_idle(&self) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while matches!(self.progress.lock().unwrap().last(), Some(None)) == false {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("대기 상태로 돌아가지 않음");
+    }
+
+    fn saved_files(&self) -> usize {
+        std::fs::read_dir(self.save_dir.path()).unwrap().count()
+    }
 }
 
 async fn start_receiver(approve: bool, approval_timeout: Option<Duration>) -> TestReceiver {
@@ -23,6 +51,8 @@ async fn start_receiver(approve: bool, approval_timeout: Option<Duration>) -> Te
     let identity = Identity::load_or_create(config_dir.path()).unwrap();
     let trust = TrustStore::open(config_dir.path()).unwrap();
     let fingerprint = identity.fingerprint.clone();
+    let progress = ProgressLog::default();
+    let progress_log = progress.clone();
     let self_info = PeerInfo {
         alias: "rx".to_string(),
         device_type: "desktop".to_string(),
@@ -44,7 +74,9 @@ async fn start_receiver(approve: bool, approval_timeout: Option<Duration>) -> Te
             })
         }),
         None,
+        Some(Arc::new(move |progress| progress_log.lock().unwrap().push(progress))),
         approval_timeout,
+        Some(IDLE_TIMEOUT),
     )
     .await
     .unwrap();
@@ -53,6 +85,7 @@ async fn start_receiver(approve: bool, approval_timeout: Option<Duration>) -> Te
         fingerprint,
         save_dir,
         config_dir,
+        progress,
     }
 }
 
@@ -180,12 +213,15 @@ async fn approval_timeout_returns_408() {
             self_info,
             Arc::new(|_req| Box::pin(futures_util::future::pending())),
             None,
+            None,
             Some(Duration::from_millis(300)),
+            None,
         )
         .await
         .unwrap(),
         save_dir,
         config_dir,
+        progress: Default::default(),
     };
     let (sender, _tx_dir) = sender_for(&rx);
     let err = sender
@@ -225,11 +261,14 @@ async fn concurrent_prepare_returns_409() {
             }),
             None,
             None,
+            None,
+            None,
         )
         .await
         .unwrap(),
         save_dir,
         config_dir,
+        progress: Default::default(),
     };
     drop(rx);
 
@@ -285,4 +324,122 @@ async fn fingerprint_mismatch_aborts_connection() {
         .prepare_upload(HashMap::from([("f1".to_string(), meta_of("x", b"x"))]))
         .await;
     assert!(result.is_err());
+}
+
+// 진행률은 파일이 바뀌어도 이어지고, 마지막 파일이 끝나면 대기로 돌아간다
+#[tokio::test]
+async fn progress_accumulates_over_files_then_returns_to_idle() {
+    let rx = start_receiver(true, None).await;
+    let (sender, tx_dir) = sender_for(&rx);
+    let a = vec![1u8; 3 << 20];
+    let b = b"second".to_vec();
+    let path_a = write_file(tx_dir.path(), "a.bin", &a);
+    let path_b = write_file(tx_dir.path(), "b.txt", &b);
+    let files = HashMap::from([
+        ("f1".to_string(), meta_of("a.bin", &a)),
+        ("f2".to_string(), meta_of("b.txt", &b)),
+    ]);
+    let session = sender.prepare_upload(files).await.unwrap();
+    for (id, path, size) in [("f1", &path_a, a.len()), ("f2", &path_b, b.len())] {
+        sender
+            .upload_file(&session.session_id, id, &session.tokens[id], path, size as u64, None)
+            .await
+            .unwrap();
+    }
+    rx.wait_until_idle().await;
+
+    let total = (a.len() + b.len()) as u64;
+    let bytes = rx.received_bytes();
+    assert_eq!(bytes.first(), Some(&Some(0)));
+    assert_eq!(bytes[bytes.len() - 2..], [Some(total), None]);
+    let received: Vec<u64> = bytes.into_iter().flatten().collect();
+    assert!(received.windows(2).all(|w| w[0] <= w[1]), "{received:?}");
+    // 3MB를 1MB마다 알리므로 중간 진행률이 있어야 한다
+    assert!(received.iter().any(|&n| n > 0 && n < a.len() as u64), "{received:?}");
+
+    let log = rx.progress.lock().unwrap();
+    let first = log.first().unwrap().as_ref().unwrap();
+    assert_eq!((first.from_alias.as_str(), first.from_device_type.as_str()), ("tx", "desktop"));
+    assert_eq!((first.file_name.as_str(), first.file_index, first.file_count), ("a.bin", 0, 2));
+    assert_eq!(first.total_bytes, total);
+    let last = log[log.len() - 2].as_ref().unwrap();
+    assert_eq!((last.file_name.as_str(), last.file_index), ("b.txt", 1));
+}
+
+// 쓰는 쪽을 쥐고 있는 동안 끝나지 않는 파일. 업로드를 중간에 멈춰 두는 데 쓴다
+fn stalled_file(dir: &Path, content: &'static [u8]) -> (std::path::PathBuf, std::sync::mpsc::Sender<()>) {
+    let path = dir.join("stalled.bin");
+    assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let pipe = path.clone();
+    std::thread::spawn(move || {
+        let mut file = std::fs::OpenOptions::new().write(true).open(pipe).unwrap();
+        std::io::Write::write_all(&mut file, content).unwrap();
+        let _ = released.recv();
+    });
+    (path, release)
+}
+
+// 업로드 도중 취소·무응답이면 대기로 돌아가고, 받다 만 파일은 지우고, 다음 전송을 받을 수 있다
+#[tokio::test]
+async fn interrupted_upload_returns_to_idle() {
+    for cancel in [true, false] {
+        let rx = start_receiver(true, None).await;
+        let (sender, tx_dir) = sender_for(&rx);
+        let sender = Arc::new(sender);
+        let (path, _release) = stalled_file(tx_dir.path(), b"half");
+        let mut meta = meta_of("x.bin", b"half");
+        meta.size *= 2;
+        let files = HashMap::from([("f1".to_string(), meta)]);
+        let session = sender.prepare_upload(files.clone()).await.unwrap();
+        let (id, token) = (session.session_id.clone(), session.tokens["f1"].clone());
+        let uploading = sender.clone();
+        let upload =
+            tokio::spawn(async move { uploading.upload_file(&id, "f1", &token, &path, 8, None).await });
+        while rx.saved_files() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        if cancel {
+            upload.abort();
+            sender.cancel(&session.session_id).await;
+        }
+        rx.wait_until_idle().await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        assert_eq!(rx.saved_files(), 0, "cancel={cancel}");
+        assert!(sender.prepare_upload(files).await.is_ok(), "cancel={cancel}");
+    }
+}
+
+// 승인만 받고 업로드를 시작하지 않은 채 사라진 상대가 수신을 계속 막지 않는다
+#[tokio::test]
+async fn session_without_upload_expires() {
+    let rx = start_receiver(true, None).await;
+    let (sender, _tx_dir) = sender_for(&rx);
+    let files = HashMap::from([("f1".to_string(), meta_of("x", b"x"))]);
+    sender.prepare_upload(files.clone()).await.unwrap();
+    assert!(sender.prepare_upload(files.clone()).await.is_err());
+
+    rx.wait_until_idle().await;
+    assert!(sender.prepare_upload(files).await.is_ok());
+}
+
+// 이전 세션의 만료가 그 뒤에 시작한 세션을 끝내지 않는다
+#[tokio::test]
+async fn expiry_of_old_session_keeps_new_session() {
+    let rx = start_receiver(true, None).await;
+    let (sender, tx_dir) = sender_for(&rx);
+    let path = write_file(tx_dir.path(), "x", b"x");
+    let files = HashMap::from([("f1".to_string(), meta_of("x", b"x"))]);
+    let old = sender.prepare_upload(files.clone()).await.unwrap();
+    tokio::time::sleep(IDLE_TIMEOUT * 3 / 5).await;
+    sender.cancel(&old.session_id).await;
+    let new = sender.prepare_upload(files).await.unwrap();
+    tokio::time::sleep(IDLE_TIMEOUT * 3 / 5).await;
+
+    sender
+        .upload_file(&new.session_id, "f1", &new.tokens["f1"], &path, 1, None)
+        .await
+        .unwrap();
 }

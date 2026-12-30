@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => -1946882135;
+  int get rustContentHash => -2080605270;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -91,6 +91,8 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiEasySendNodeAnnounce();
 
   Stream<List<DeviceSnapshot>> crateApiEasySendNodeDeviceEvents();
+
+  Stream<ReceiveProgress?> crateApiEasySendNodeReceiveEvents();
 
   Stream<SavedFileEvent> crateApiEasySendNodeSavedEvents();
 
@@ -273,6 +275,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "node_device_events", argNames: ["sink"]);
 
   @override
+  Stream<ReceiveProgress?> crateApiEasySendNodeReceiveEvents() {
+    final sink = RustStreamSink<ReceiveProgress?>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_StreamSink_opt_box_autoadd_receive_progress_Sse(
+              sink,
+              serializer,
+            );
+            pdeCallFfi(
+              generalizedFrbRustBinding,
+              serializer,
+              funcId: 6,
+              port: port_,
+            );
+          },
+          codec: SseCodec(
+            decodeSuccessData: sse_decode_unit,
+            decodeErrorData: sse_decode_AnyhowException,
+          ),
+          constMeta: kCrateApiEasySendNodeReceiveEventsConstMeta,
+          argValues: [sink],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiEasySendNodeReceiveEventsConstMeta =>
+      const TaskConstMeta(debugName: "node_receive_events", argNames: ["sink"]);
+
+  @override
   Stream<SavedFileEvent> crateApiEasySendNodeSavedEvents() {
     final sink = RustStreamSink<SavedFileEvent>();
     unawaited(
@@ -284,7 +321,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 6,
+              funcId: 7,
               port: port_,
             );
           },
@@ -321,7 +358,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 8,
             port: port_,
           );
         },
@@ -350,7 +387,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 9,
             port: port_,
           );
         },
@@ -377,7 +414,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 10,
             port: port_,
           );
         },
@@ -412,7 +449,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 10,
+              funcId: 11,
               port: port_,
             );
           },
@@ -448,7 +485,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 12,
             port: port_,
           );
         },
@@ -478,7 +515,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 13,
             port: port_,
           );
         },
@@ -508,7 +545,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 14,
             port: port_,
           );
         },
@@ -536,7 +573,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 15,
             port: port_,
           );
         },
@@ -618,6 +655,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RustStreamSink<ReceiveProgress?>
+  dco_decode_StreamSink_opt_box_autoadd_receive_progress_Sse(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
+  }
+
+  @protected
   RustStreamSink<SavedFileEvent> dco_decode_StreamSink_saved_file_event_Sse(
     dynamic raw,
   ) {
@@ -661,6 +705,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   NodeConfig dco_decode_box_autoadd_node_config(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_node_config(raw);
+  }
+
+  @protected
+  ReceiveProgress dco_decode_box_autoadd_receive_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_receive_progress(raw);
   }
 
   @protected
@@ -778,6 +828,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ReceiveProgress? dco_decode_opt_box_autoadd_receive_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_receive_progress(raw);
+  }
+
+  @protected
+  ReceiveProgress dco_decode_receive_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return ReceiveProgress(
+      fromAlias: dco_decode_String(arr[0]),
+      fromDeviceType: dco_decode_String(arr[1]),
+      fileIndex: dco_decode_u_32(arr[2]),
+      fileCount: dco_decode_u_32(arr[3]),
+      fileName: dco_decode_String(arr[4]),
+      receivedBytes: dco_decode_i_64(arr[5]),
+      totalBytes: dco_decode_i_64(arr[6]),
+    );
+  }
+
+  @protected
   SavedFileEvent dco_decode_saved_file_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -891,6 +964,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RustStreamSink<ReceiveProgress?>
+  sse_decode_StreamSink_opt_box_autoadd_receive_progress_Sse(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
+  }
+
+  @protected
   RustStreamSink<SavedFileEvent> sse_decode_StreamSink_saved_file_event_Sse(
     SseDeserializer deserializer,
   ) {
@@ -938,6 +1020,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   NodeConfig sse_decode_box_autoadd_node_config(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_node_config(deserializer));
+  }
+
+  @protected
+  ReceiveProgress sse_decode_box_autoadd_receive_progress(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_receive_progress(deserializer));
   }
 
   @protected
@@ -1081,6 +1171,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     } else {
       return null;
     }
+  }
+
+  @protected
+  ReceiveProgress? sse_decode_opt_box_autoadd_receive_progress(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_receive_progress(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  ReceiveProgress sse_decode_receive_progress(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_fromAlias = sse_decode_String(deserializer);
+    var var_fromDeviceType = sse_decode_String(deserializer);
+    var var_fileIndex = sse_decode_u_32(deserializer);
+    var var_fileCount = sse_decode_u_32(deserializer);
+    var var_fileName = sse_decode_String(deserializer);
+    var var_receivedBytes = sse_decode_i_64(deserializer);
+    var var_totalBytes = sse_decode_i_64(deserializer);
+    return ReceiveProgress(
+      fromAlias: var_fromAlias,
+      fromDeviceType: var_fromDeviceType,
+      fileIndex: var_fileIndex,
+      fileCount: var_fileCount,
+      fileName: var_fileName,
+      receivedBytes: var_receivedBytes,
+      totalBytes: var_totalBytes,
+    );
   }
 
   @protected
@@ -1232,6 +1356,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_StreamSink_opt_box_autoadd_receive_progress_Sse(
+    RustStreamSink<ReceiveProgress?> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+      self.setupAndSerialize(
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_receive_progress,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+      ),
+      serializer,
+    );
+  }
+
+  @protected
   void sse_encode_StreamSink_saved_file_event_Sse(
     RustStreamSink<SavedFileEvent> self,
     SseSerializer serializer,
@@ -1296,6 +1437,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_node_config(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_receive_progress(
+    ReceiveProgress self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_receive_progress(self, serializer);
   }
 
   @protected
@@ -1425,6 +1575,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (self != null) {
       sse_encode_String(self, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_receive_progress(
+    ReceiveProgress? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_receive_progress(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_receive_progress(
+    ReceiveProgress self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.fromAlias, serializer);
+    sse_encode_String(self.fromDeviceType, serializer);
+    sse_encode_u_32(self.fileIndex, serializer);
+    sse_encode_u_32(self.fileCount, serializer);
+    sse_encode_String(self.fileName, serializer);
+    sse_encode_i_64(self.receivedBytes, serializer);
+    sse_encode_i_64(self.totalBytes, serializer);
   }
 
   @protected
