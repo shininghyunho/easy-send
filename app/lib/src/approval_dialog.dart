@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import 'format.dart';
@@ -7,45 +5,30 @@ import 'rust/api/easy_send.dart';
 import 'widgets/glass.dart';
 import 'widgets/tickets.dart';
 
-Future<bool?> showApprovalDialog(BuildContext context, ApprovalRequest request) {
-  return showDialog<bool>(
+/// 답하기 전에 [ended]로 이 요청의 id가 오면 창을 닫고 null을 돌려준다.
+Future<bool?> showApprovalDialog(
+    BuildContext context, ApprovalRequest request, Stream<int> ended) {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final route = DialogRoute<bool>(
     context: context,
     barrierDismissible: false,
     builder: (_) => ApprovalDialog(request: request),
   );
+  final subscription = ended.where((id) => id == request.id).listen((_) {
+    // 위에 다른 창이 떠 있어도 이 창만 닫는다
+    if (route.isActive) navigator.removeRoute(route);
+  });
+  return navigator.push(route).whenComplete(subscription.cancel);
 }
 
 /// 수신 승인 다이얼로그 — 알던 기기여도 항상 뜬다 (PRD D4).
-class ApprovalDialog extends StatefulWidget {
+class ApprovalDialog extends StatelessWidget {
   const ApprovalDialog({super.key, required this.request});
 
   final ApprovalRequest request;
 
   @override
-  State<ApprovalDialog> createState() => _ApprovalDialogState();
-}
-
-class _ApprovalDialogState extends State<ApprovalDialog> {
-  Timer? _timeout;
-
-  @override
-  void initState() {
-    super.initState();
-    // 코어가 60초에 408로 응답하므로 다이얼로그도 함께 닫는다
-    _timeout = Timer(const Duration(seconds: 60), () {
-      if (mounted) Navigator.of(context).pop(false);
-    });
-  }
-
-  @override
-  void dispose() {
-    _timeout?.cancel();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final request = widget.request;
     final totalBytes = request.files.fold(0, (sum, m) => sum + m.size);
     final colors = Theme.of(context).colorScheme;
     return TicketDialog(

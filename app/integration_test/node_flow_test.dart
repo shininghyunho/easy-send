@@ -26,6 +26,7 @@ void main() {
   // Rust 쪽 다음 이벤트까지 완료되지 않을 수 있어 피한다
   final savedEvents = <SavedFileEvent>[];
   final receiveEvents = <ReceiveProgress?>[];
+  final endedApprovals = <int>[];
 
   Uint8List payloadOf(int bytes, int seed) {
     final rng = Random(seed);
@@ -79,6 +80,7 @@ void main() {
       savedEvents.add(event);
     });
     nodeReceiveEvents().listen(receiveEvents.add);
+    nodeApprovalEndedEvents().listen(endedApprovals.add);
   });
 
   tearDownAll(() async {
@@ -141,6 +143,36 @@ void main() {
         ['send', src.path, '--to', '127.0.0.1:${node.port}', '--alias', 'cli-peer']);
     expect(result.code, isNot(0));
     expect(result.output, contains('거절'));
+  });
+
+  testWidgets('승인 대기 중 CLI가 사라지면 끝남 이벤트가 오고 다음 전송을 받는다',
+      (tester) async {
+    lastRequest = null;
+    onApproval = (_) => Completer<bool>().future;
+    final src = File('${peerHome.path}/retry.bin')
+      ..writeAsBytesSync(payloadOf(1024, 13));
+    final args = ['send', src.path, '--to', '127.0.0.1:${node.port}'];
+    final proc = await Process.start(cliBinary, args,
+        environment: {...Platform.environment, 'HOME': peerHome.path});
+    proc.stdin.writeln('y');
+    unawaited(proc.stdin.flush());
+    final deadline = DateTime.now().add(const Duration(seconds: 20));
+    while (lastRequest == null && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    final id = lastRequest!.id;
+    expect(endedApprovals, isNot(contains(id)));
+
+    proc.kill(ProcessSignal.sigkill);
+    while (!endedApprovals.contains(id) && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    expect(endedApprovals, contains(id));
+
+    onApproval = (_) async => true;
+    final result = await runCli(args);
+    expect(result.code, 0, reason: result.output);
+    expect(lastRequest!.id, isNot(id));
   });
 
   testWidgets('송신: 탐색 스트림으로 CLI 발견 → sendFiles 진행 이벤트 → 바이트 일치',

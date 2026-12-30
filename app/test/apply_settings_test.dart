@@ -55,6 +55,9 @@ class _FakeRustApi implements RustLibApi {
       _bridged(StreamController<List<DeviceSnapshot>>.broadcast().stream);
 
   @override
+  Stream<int> crateApiEasySendNodeApprovalEndedEvents() => const Stream.empty();
+
+  @override
   Stream<ReceiveProgress?> crateApiEasySendNodeReceiveEvents() =>
       const Stream.empty();
 

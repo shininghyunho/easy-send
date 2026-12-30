@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 use flutter_rust_bridge::DartFnFuture;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{broadcast, watch};
 
@@ -42,6 +42,7 @@ pub struct FileItem {
 }
 
 pub struct ApprovalRequest {
+    pub id: u32,
     pub sender_alias: String,
     pub sender_fingerprint: String,
     pub is_new_device: bool,
@@ -127,6 +128,7 @@ struct Node {
     discoverer: Discoverer,
     device_tx: broadcast::Sender<Vec<DeviceSnapshot>>,
     saved_tx: broadcast::Sender<SavedFileEvent>,
+    approval_ended_tx: broadcast::Sender<u32>,
     receiving_rx: watch::Receiver<Option<ReceiveProgress>>,
     last_devices: Arc<Mutex<Vec<DeviceSnapshot>>>,
 }
@@ -134,6 +136,9 @@ struct Node {
 static NODE: Mutex<Option<Arc<Node>>> = Mutex::new(None);
 // 동시 1건 송신(R4) — 진행 중 작업의 중단 핸들
 static SENDING: Mutex<Option<tokio::task::AbortHandle>> = Mutex::new(None);
+
+// 노드를 다시 시작해도 이전 요청과 겹치지 않게 앱이 켜져 있는 동안 계속 늘린다
+static NEXT_APPROVAL_ID: AtomicU32 = AtomicU32::new(0);
 
 fn current() -> Result<Arc<Node>> {
     NODE.lock()
@@ -152,7 +157,19 @@ fn snapshot_of(device: &Device) -> DeviceSnapshot {
     }
 }
 
-fn approval_request_of(req: TransferRequest) -> ApprovalRequest {
+// 승인·거절뿐 아니라 시간 초과나 상대의 연결 끊김으로 버려질 때도 끝났음을 알린다
+struct ApprovalEndNotice {
+    id: u32,
+    ended_tx: broadcast::Sender<u32>,
+}
+
+impl Drop for ApprovalEndNotice {
+    fn drop(&mut self) {
+        let _ = self.ended_tx.send(self.id);
+    }
+}
+
+fn approval_request_of(id: u32, req: TransferRequest) -> ApprovalRequest {
     let mut files: Vec<FileItem> = req
         .files
         .into_iter()
@@ -164,6 +181,7 @@ fn approval_request_of(req: TransferRequest) -> ApprovalRequest {
         .collect();
     files.sort_by(|a, b| a.id.cmp(&b.id));
     ApprovalRequest {
+        id,
         sender_alias: req.sender.alias,
         sender_fingerprint: req.sender.fingerprint,
         is_new_device: req.is_new_device,
@@ -188,10 +206,17 @@ pub async fn node_start(
         port: 0,
     };
 
+    let (approval_ended_tx, _) = broadcast::channel(64);
+    let ended_tx = approval_ended_tx.clone();
     let on_approval = Arc::new(on_approval);
     let approval: ApprovalFn = Arc::new(move |req| {
         let cb = on_approval.clone();
-        Box::pin(async move { cb(approval_request_of(req)).await })
+        let id = NEXT_APPROVAL_ID.fetch_add(1, Ordering::Relaxed);
+        let notice = ApprovalEndNotice { id, ended_tx: ended_tx.clone() };
+        Box::pin(async move {
+            let _notice = notice;
+            cb(approval_request_of(id, req)).await
+        })
     });
 
     let (saved_tx, _) = broadcast::channel(64);
@@ -252,6 +277,7 @@ pub async fn node_start(
         discoverer,
         device_tx,
         saved_tx,
+        approval_ended_tx,
         receiving_rx,
         last_devices,
     }));
@@ -300,6 +326,25 @@ pub async fn node_saved_events(sink: StreamSink<SavedFileEvent>) -> Result<()> {
             match rx.recv().await {
                 Ok(event) => {
                     if sink.add(event).is_err() {
+                        return;
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return,
+            }
+        }
+    });
+    Ok(())
+}
+
+// 끝난 승인 요청의 id. 화면이 더는 답할 수 없는 승인 창을 닫는 데 쓴다
+pub async fn node_approval_ended_events(sink: StreamSink<u32>) -> Result<()> {
+    let mut rx = current()?.approval_ended_tx.subscribe();
+    tokio::spawn(async move {
+        loop {
+            match rx.recv().await {
+                Ok(id) => {
+                    if sink.add(id).is_err() {
                         return;
                     }
                 }

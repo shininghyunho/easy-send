@@ -43,7 +43,8 @@ class _EasySendAppState extends ConsumerState<EasySendApp> {
   Future<bool> _onApprovalRequest(ApprovalRequest request) async {
     final context = navigatorKey.currentContext;
     if (context == null) return false;
-    final approved = await showApprovalDialog(context, request);
+    final approved = await showApprovalDialog(
+        context, request, ref.read(appControllerProvider).approvalEnded);
     return approved == true;
   }
 

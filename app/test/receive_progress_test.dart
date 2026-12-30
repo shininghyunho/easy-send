@@ -26,16 +26,20 @@ class _Paths extends PathProviderPlatform {
   Future<String?> getDownloadsPath() async => dir;
 }
 
-/// Rust 노드 대역. 받는 중 이벤트만 테스트가 직접 보낸다.
+/// Rust 노드 대역. 받는 중 이벤트와 승인 요청·끝남은 테스트가 직접 보낸다.
 class _FakeRustApi implements RustLibApi {
   final receiving = StreamController<ReceiveProgress?>.broadcast();
+  final approvalEnded = StreamController<int>.broadcast();
+  late FutureOr<bool> Function(ApprovalRequest) requestApproval;
 
   @override
   Future<NodeStatus> crateApiEasySendNodeStart({
     required NodeConfig config,
     required FutureOr<bool> Function(ApprovalRequest) onApproval,
-  }) async =>
-      const NodeStatus(port: 53318, fingerprint: 'abcdef0123456789');
+  }) async {
+    requestApproval = onApproval;
+    return const NodeStatus(port: 53318, fingerprint: 'abcdef0123456789');
+  }
 
   @override
   Future<void> crateApiEasySendNodeStop() async {}
@@ -47,6 +51,9 @@ class _FakeRustApi implements RustLibApi {
   @override
   Stream<SavedFileEvent> crateApiEasySendNodeSavedEvents() =>
       const Stream.empty();
+
+  @override
+  Stream<int> crateApiEasySendNodeApprovalEndedEvents() => approvalEnded.stream;
 
   @override
   Stream<ReceiveProgress?> crateApiEasySendNodeReceiveEvents() =>
@@ -111,6 +118,31 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
   }
+
+  testWidgets('승인 대기 중에 상대가 사라지면 승인 창이 닫힌다', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [appControllerProvider.overrideWithValue(controller)],
+      child: const EasySendApp(),
+    ));
+    await tester.pumpAndSettle();
+    final answer = api.requestApproval(const ApprovalRequest(
+      id: 7,
+      senderAlias: 'galaxy',
+      senderFingerprint: 'fedcba9876543210',
+      isNewDevice: false,
+      files: [FileItem(id: 'f1', name: 'a.txt', size: 1)],
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('galaxy의 전송 요청'), findsOneWidget);
+
+    api.approvalEnded.add(7);
+    // controller는 setUp에서 만들어 pump만으로는 이벤트를 받지 못한다
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+
+    expect(find.text('galaxy의 전송 요청'), findsNothing);
+    expect(await answer, isFalse);
+  });
 
   testWidgets('받는 동안 진행률을 보여주고, 끝나거나 끊기면 대기로 돌아간다', (tester) async {
     await pumpApp(tester);

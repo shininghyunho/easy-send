@@ -131,6 +131,19 @@ impl Shared {
     }
 }
 
+// 상대가 연결을 끊으면 hyper가 처리 중인 함수를 도중에 버린다.
+// 그때도 실행되도록 대기로 되돌리는 코드를 drop에 둔다
+struct PendingGuard(Arc<Shared>);
+
+impl Drop for PendingGuard {
+    fn drop(&mut self) {
+        let mut state = self.0.state.lock().unwrap();
+        if matches!(*state, State::Pending) {
+            *state = State::Idle;
+        }
+    }
+}
+
 // 다음 업로드가 시작되지 않으면 세션을 끝낸다. 업로드 도중의 끊김은 save_body가 맡는다
 fn expect_upload(shared: &Arc<Shared>, id: &str, uploads_started: usize) {
     let (shared, id) = (shared.clone(), id.to_string());
@@ -259,6 +272,7 @@ async fn handle_prepare(
             _ => return status(StatusCode::CONFLICT),
         }
     }
+    let _pending = PendingGuard(shared.clone());
 
     let request = TransferRequest {
         sender: prepare.info.clone(),
@@ -273,14 +287,8 @@ async fn handle_prepare(
     let approved =
         tokio::time::timeout(shared.approval_timeout, (shared.on_approval)(request)).await;
     match approved {
-        Err(_) => {
-            *shared.state.lock().unwrap() = State::Idle;
-            return status(StatusCode::REQUEST_TIMEOUT);
-        }
-        Ok(false) => {
-            *shared.state.lock().unwrap() = State::Idle;
-            return status(StatusCode::FORBIDDEN);
-        }
+        Err(_) => return status(StatusCode::REQUEST_TIMEOUT),
+        Ok(false) => return status(StatusCode::FORBIDDEN),
         Ok(true) => {}
     }
 
