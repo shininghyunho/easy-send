@@ -78,6 +78,10 @@ class _FakeAppController extends ChangeNotifier implements AppController {
   @override
   final trusted = const <TrustedDeviceView>[];
   @override
+  final saveFolderLabel = '/tmp';
+  @override
+  final saveFolderUnavailable = false;
+  @override
   final recentReceived = <File>[];
   @override
   final port = 53318;
@@ -125,7 +129,7 @@ void main() {
     });
 
     Future<void> apply(String alias) => controller
-        .applySettings(controller.settings.copyWith(alias: alias))
+        .applySettings(controller.settings.withAlias(alias))
         .timeout(const Duration(seconds: 2));
 
     test('저장된 설정이 없으면 무작위 이름을 정하고, 다시 켜도 같은 이름을 쓴다', () async {

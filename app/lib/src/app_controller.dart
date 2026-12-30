@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -9,33 +10,82 @@ import 'package:path_provider/path_provider.dart';
 import 'device_name.dart';
 import 'rust/api/easy_send.dart';
 
-/// MulticastLock(S2)·MediaStore 저장(S3) — Android 전용 네이티브 채널.
+/// Android는 MulticastLock(S2)·받은 파일 저장(S3), macOS는 저장 폴더 권한 보관을 맡는 네이티브 채널.
 const _native = MethodChannel('easy_send/native');
 
 /// MediaStore가 Download/에 쓴 파일의 실제 공개 경로 (표시용).
 const _androidDownloadsPath = '/storage/emulated/0/Download';
 
+/// Android에서 사용자가 고른 저장 폴더. 파일 경로 대신 시스템이 준 URI로 쓴다.
+typedef AndroidFolder = ({String uri, String name});
+
 /// 앱 전역 설정 — baseDir/settings.json 1파일로 영속.
 class AppSettings {
-  const AppSettings({required this.alias, required this.saveDirPath});
+  const AppSettings({
+    required this.alias,
+    required this.saveDirPath,
+    this.saveDirBookmark,
+    this.androidFolder,
+  });
+
+  AppSettings.fromJson(Map<String, dynamic> json)
+      : alias = json['alias'] as String,
+        saveDirPath = json['saveDirPath'] as String,
+        saveDirBookmark = json['saveDirBookmark'] as String?,
+        androidFolder = switch (json['androidFolder']) {
+          {'uri': final String uri, 'name': final String name} => (
+              uri: uri,
+              name: name
+            ),
+          _ => null,
+        };
 
   final String alias;
+
+  /// Rust 노드가 받은 파일을 쓰는 폴더. Android에서는 옮기기 전 대기 폴더다 (S3).
   final String saveDirPath;
 
-  AppSettings copyWith({String? alias, String? saveDirPath}) => AppSettings(
-        alias: alias ?? this.alias,
-        saveDirPath: saveDirPath ?? this.saveDirPath,
+  /// macOS 샌드박스 앱이 다시 켜진 뒤 [saveDirPath]의 권한을 되찾는 데이터.
+  final String? saveDirBookmark;
+
+  /// null이면 Downloads에 저장한다.
+  final AndroidFolder? androidFolder;
+
+  AppSettings withAlias(String alias) => AppSettings(
+        alias: alias,
+        saveDirPath: saveDirPath,
+        saveDirBookmark: saveDirBookmark,
+        androidFolder: androidFolder,
       );
 
-  Map<String, dynamic> toJson() => {'alias': alias, 'saveDirPath': saveDirPath};
+  AppSettings withSaveDir(String path, String? bookmark) => AppSettings(
+        alias: alias,
+        saveDirPath: path,
+        saveDirBookmark: bookmark,
+      );
+
+  AppSettings withAndroidFolder(AndroidFolder? folder) => AppSettings(
+        alias: alias,
+        saveDirPath: saveDirPath,
+        androidFolder: folder,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'alias': alias,
+        'saveDirPath': saveDirPath,
+        'saveDirBookmark': ?saveDirBookmark,
+        if (androidFolder case final folder?)
+          'androidFolder': {'uri': folder.uri, 'name': folder.name},
+      };
 }
 
 /// Rust 노드(신원·신뢰 목록·수신 서버·탐색)의 생명주기 소유자.
 /// 설정 변경은 노드 재시작으로 반영한다.
 class AppController extends ChangeNotifier {
-  AppController._(this._baseDir, this._settings);
+  AppController._(this._baseDir, this._settings, this.isAndroid);
 
   final Directory _baseDir;
+  final bool isAndroid;
   AppSettings _settings;
 
   NodeStatus? _node;
@@ -57,36 +107,47 @@ class AppController extends ChangeNotifier {
   /// 수신 승인 다이얼로그. UI 계층이 앱 시작 시 연결한다.
   Future<bool> Function(ApprovalRequest request)? approvalHandler;
 
+  // 실제로 저장하는 폴더. 고른 폴더를 쓸 수 없으면 settings.saveDirPath와 다르다
+  late String _saveDirPath;
+
+  /// 고른 폴더를 쓸 수 없어 Downloads에 저장하고 있으면 true.
+  bool get saveFolderUnavailable => _saveFolderUnavailable;
+  bool _saveFolderUnavailable = false;
+
+  /// 화면에 보여줄 저장 폴더.
+  String get saveFolderLabel => isAndroid
+      ? _settings.androidFolder?.name ?? 'Downloads'
+      : _saveDirPath;
+
   AppSettings get settings => _settings;
   int get port => _node?.port ?? 0;
   String get fingerprint => _node?.fingerprint ?? '';
   Stream<List<DeviceSnapshot>> get devices => _devicesOut.stream;
   List<DeviceSnapshot> get currentDevices => _currentDevices;
 
-  static Future<AppController> start() async {
-    if (Platform.isAndroid) {
+  static Future<AppController> start({@visibleForTesting bool? android}) async {
+    final isAndroid = android ?? Platform.isAndroid;
+    if (isAndroid) {
       await _native.invokeMethod('acquireMulticastLock');
     }
     final baseDir = await getApplicationSupportDirectory();
-    final settings = await _loadSettings(baseDir);
-    final controller = AppController._(baseDir, settings);
+    final settings = await _loadSettings(baseDir, isAndroid);
+    final controller = AppController._(baseDir, settings, isAndroid);
     await controller._startServices();
     return controller;
   }
 
-  static Future<AppSettings> _loadSettings(Directory baseDir) async {
+  static Future<AppSettings> _loadSettings(
+      Directory baseDir, bool isAndroid) async {
     final file = File('${baseDir.path}/settings.json');
     if (file.existsSync()) {
-      final json = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
-      return AppSettings(
-        alias: json['alias'] as String,
-        saveDirPath: json['saveDirPath'] as String,
-      );
+      return AppSettings.fromJson(
+          jsonDecode(file.readAsStringSync()) as Map<String, dynamic>);
     }
     // Android는 saveDir가 MediaStore로 옮기기 전 대기 폴더 (S3 — 직접 쓰기 불가)
-    final saveDirPath = Platform.isAndroid
+    final saveDirPath = isAndroid
         ? '${baseDir.path}/inbox'
-        : (await getDownloadsDirectory() ?? baseDir).path;
+        : await _downloadsPath(baseDir);
     final settings =
         AppSettings(alias: randomDeviceName(), saveDirPath: saveDirPath);
     // 바로 저장하지 않으면 앱을 켤 때마다 이름이 바뀐다
@@ -94,17 +155,44 @@ class AppController extends ChangeNotifier {
     return settings;
   }
 
+  static Future<String> _downloadsPath(Directory baseDir) async =>
+      (await getDownloadsDirectory() ?? baseDir).path;
+
   static void _saveSettings(Directory baseDir, AppSettings settings) =>
       File('${baseDir.path}/settings.json')
           .writeAsStringSync(jsonEncode(settings.toJson()));
 
+  /// 고른 폴더에 쓸 수 있는지 확인하고, 쓸 수 없으면 Downloads를 쓴다.
+  Future<void> _openSaveDir() async {
+    _saveFolderUnavailable = false;
+    _saveDirPath = _settings.saveDirPath;
+    if (isAndroid) return;
+    final downloads = await _downloadsPath(_baseDir);
+    if (_saveDirPath == downloads) return;
+    try {
+      if (_settings.saveDirBookmark case final bookmark?) {
+        // 폴더 이름이 바뀌었거나 옮겨졌으면 새 경로가 온다
+        _saveDirPath = (await _native.invokeMethod<String>(
+            'openFolderBookmark', {'bookmark': bookmark}))!;
+      }
+      Directory(_saveDirPath)
+        ..createSync(recursive: true)
+        ..createTempSync('.easy-send-').deleteSync();
+    } catch (e) {
+      debugPrint('저장 폴더를 쓸 수 없음: $e');
+      _saveDirPath = downloads;
+      _saveFolderUnavailable = true;
+    }
+  }
+
   Future<void> _startServices() async {
+    await _openSaveDir();
     _node = await nodeStart(
       config: NodeConfig(
         baseDir: _baseDir.path,
-        saveDir: _settings.saveDirPath,
+        saveDir: _saveDirPath,
         alias: _settings.alias,
-        deviceType: Platform.isAndroid ? 'mobile' : 'desktop',
+        deviceType: isAndroid ? 'mobile' : 'desktop',
       ),
       onApproval: _onApproval,
     );
@@ -125,8 +213,8 @@ class AppController extends ChangeNotifier {
   }
 
   void _onSaved(SavedFileEvent event) {
-    if (Platform.isAndroid) {
-      _exportToDownloads(File(event.path));
+    if (isAndroid) {
+      _export(File(event.path));
       return;
     }
     _recordReceived(File(event.path));
@@ -144,7 +232,20 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _exportToDownloads(File saved) async {
+  /// 대기 폴더의 파일을 고른 폴더로 옮긴다. 실패하면 Downloads로 옮긴다.
+  Future<void> _export(File saved) async {
+    if (_settings.androidFolder case final folder?) {
+      try {
+        final name = await _native.invokeMethod<String>(
+            'saveToFolder', {'path': saved.path, 'uri': folder.uri});
+        _saveFolderUnavailable = false;
+        _recordReceived(File('${folder.name}/$name'));
+        return;
+      } catch (e) {
+        debugPrint('고른 폴더에 저장하지 못함: $e');
+        _saveFolderUnavailable = true;
+      }
+    }
     try {
       final name = await _native
           .invokeMethod<String>('saveToDownloads', {'path': saved.path});
@@ -154,6 +255,23 @@ class AppController extends ChangeNotifier {
       // MediaStore 이동 실패 시 대기 폴더 원본 위치로 표시
       _recordReceived(saved);
     }
+  }
+
+  /// 시스템 폴더 선택 화면을 열고, 고른 폴더를 반영한 설정을 돌려준다. 취소하면 null.
+  Future<AppSettings?> pickSaveFolder() async {
+    if (isAndroid) {
+      final picked =
+          await _native.invokeMapMethod<String, String>('pickFolder');
+      if (picked == null) return null;
+      return _settings
+          .withAndroidFolder((uri: picked['uri']!, name: picked['name']!));
+    }
+    final path = await FilePicker.platform.getDirectoryPath();
+    if (path == null) return null;
+    // 권한은 폴더를 고른 이번 실행에만 있으므로 지금 보관해야 한다
+    final bookmark = await _native
+        .invokeMethod<String>('createFolderBookmark', {'path': path});
+    return _settings.withSaveDir(path, bookmark);
   }
 
   Future<void> _refreshTrusted() async {
