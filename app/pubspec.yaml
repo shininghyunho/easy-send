@@ -23,6 +23,7 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.14.0
+  image: ^4.15.1
   integration_test:
     sdk: flutter
 
@@ -34,10 +35,6 @@ flutter_launcher_icons:
   macos:
     generate: true
     image_path: assets/icon/icon_macos.png
-  windows:
-    generate: true
-    image_path: assets/icon/icon_full.png
-    icon_size: 256
 
 flutter:
   uses-material-design: true
