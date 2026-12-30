@@ -11,9 +11,20 @@ import 'package:easy_send_app/src/tabs/receive_tab.dart';
 import 'package:easy_send_app/src/tabs/settings_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: depend_on_referenced_packages
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+/// 기본 구현의 getDownloadsPath는 macOS에서만 된다.
+class _Paths extends PathProviderPlatform {
+  _Paths(this.dir);
+  final String dir;
+  @override
+  Future<String?> getApplicationSupportPath() async => dir;
+  @override
+  Future<String?> getDownloadsPath() async => dir;
+}
 
 /// Rust 노드 대역. 이벤트 스트림은 flutter_rust_bridge와 같은 async* 구조라
 /// 구독을 취소해도 다음 이벤트가 오기 전에는 취소가 끝나지 않는다.
@@ -90,9 +101,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('AppController.applySettings', () {
-    const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final api = _FakeRustApi();
     late Directory baseDir;
     late AppController controller;
@@ -106,15 +114,13 @@ void main() {
       baseDir = await Directory.systemTemp.createTemp('es-settings');
       settingsFile().writeAsStringSync(
           jsonEncode({'alias': 'old', 'saveDirPath': baseDir.path}));
-      messenger.setMockMethodCallHandler(
-          pathProvider, (_) async => baseDir.path);
+      PathProviderPlatform.instance = _Paths(baseDir.path);
       api.started.clear();
       api.failingAlias = null;
       controller = await AppController.start();
     });
 
     tearDown(() {
-      messenger.setMockMethodCallHandler(pathProvider, null);
       baseDir.deleteSync(recursive: true);
     });
 
