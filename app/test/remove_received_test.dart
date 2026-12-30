@@ -8,9 +8,20 @@ import 'package:easy_send_app/src/rust/api/easy_send.dart';
 import 'package:easy_send_app/src/rust/frb_generated.dart';
 import 'package:easy_send_app/src/tabs/receive_tab.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: depend_on_referenced_packages
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+/// 기본 구현의 getDownloadsPath는 macOS에서만 된다.
+class _Paths extends PathProviderPlatform {
+  _Paths(this.dir);
+  final String dir;
+  @override
+  Future<String?> getApplicationSupportPath() async => dir;
+  @override
+  Future<String?> getDownloadsPath() async => dir;
+}
 
 /// Rust 노드 대역. 파일을 받았다는 이벤트만 테스트가 직접 보낸다.
 class _FakeRustApi implements RustLibApi {
@@ -38,9 +49,7 @@ class _FakeRustApi implements RustLibApi {
 }
 
 void main() {
-  final messenger = TestWidgetsFlutterBinding.ensureInitialized()
-      .defaultBinaryMessenger;
-  const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+  TestWidgetsFlutterBinding.ensureInitialized();
   final api = _FakeRustApi();
   late Directory dir;
 
@@ -51,11 +60,10 @@ void main() {
     dir = Directory.systemTemp.createTempSync('es-received');
     File('${dir.path}/settings.json').writeAsStringSync(
         jsonEncode({'alias': 'me', 'saveDirPath': dir.path}));
-    messenger.setMockMethodCallHandler(pathProvider, (_) async => dir.path);
+    PathProviderPlatform.instance = _Paths(dir.path);
   });
 
   tearDown(() {
-    messenger.setMockMethodCallHandler(pathProvider, null);
     dir.deleteSync(recursive: true);
   });
 

@@ -7,8 +7,10 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -16,10 +18,15 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.Executors
 
+private const val PICK_FOLDER_REQUEST = 1001
+
 class MainActivity : FlutterActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var shareChannel: MethodChannel? = null
     private val copyExecutor = Executors.newSingleThreadExecutor()
+
+    // 폴더 선택 화면이 닫힐 때 답할 곳. null = 열려 있지 않음.
+    private var pickFolderResult: MethodChannel.Result? = null
 
     // 가장 최근에 공유받은 파일들. null = 공유로 열린 적 없음.
     private var sharedUris: List<Uri>? = null
@@ -54,6 +61,12 @@ class MainActivity : FlutterActivity() {
                             result.error("save_failed", e.message, null)
                         }
                     }
+                    "pickFolder" -> pickFolder(result)
+                    "saveToFolder" -> saveToFolder(
+                        File(call.argument<String>("path")!!),
+                        Uri.parse(call.argument<String>("uri")!!),
+                        result,
+                    )
                     "installApk" -> {
                         try {
                             openInstaller(File(call.argument<String>("path")!!))
@@ -111,9 +124,7 @@ class MainActivity : FlutterActivity() {
 
     // 이름이 같은 파일끼리 덮어쓰지 않도록 파일마다 다른 dir을 받는다.
     private fun copyToCache(uri: Uri, dir: File): String {
-        val displayName = contentResolver
-            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        val displayName = displayNameOf(uri)
         // 다른 앱이 준 이름이므로 경로 부분은 버린다
         val dest = File(dir, File(displayName ?: uri.lastPathSegment ?: "file").name)
         dir.mkdirs()
@@ -158,6 +169,80 @@ class MainActivity : FlutterActivity() {
         src.copyTo(dest, overwrite = false)
         src.delete()
         return dest.name
+    }
+
+    private fun pickFolder(result: MethodChannel.Result) {
+        if (pickFolderResult != null) return result.success(null)
+        try {
+            @Suppress("DEPRECATION") // FlutterActivity는 registerForActivityResult를 지원하지 않는다
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER_REQUEST)
+            pickFolderResult = result
+        } catch (e: Exception) {
+            result.error("pick_failed", e.message, null)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != PICK_FOLDER_REQUEST) {
+            @Suppress("DEPRECATION")
+            return super.onActivityResult(requestCode, resultCode, data)
+        }
+        val result = pickFolderResult ?: return
+        pickFolderResult = null
+        val tree = data?.data ?: return result.success(null)
+        try {
+            // 이 호출이 없으면 앱을 다시 켰을 때 권한이 사라진다
+            contentResolver.takePersistableUriPermission(
+                tree,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+            val name = displayNameOf(folderDocument(tree)) ?: tree.lastPathSegment!!
+            result.success(mapOf("uri" to tree.toString(), "name" to name))
+        } catch (e: Exception) {
+            result.error("pick_failed", e.message, null)
+        }
+    }
+
+    private fun folderDocument(tree: Uri): Uri =
+        DocumentsContract.buildDocumentUriUsingTree(
+            tree, DocumentsContract.getTreeDocumentId(tree)
+        )
+
+    private fun displayNameOf(document: Uri): String? = contentResolver
+        .query(document, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+
+    // 반환값 = 실제로 기록된 이름. 같은 이름이 있으면 시스템이 번호를 붙인다.
+    private fun saveToFolder(src: File, tree: Uri, result: MethodChannel.Result) {
+        copyExecutor.execute {
+            try {
+                val name = copyToFolder(src, tree)
+                src.delete()
+                runOnUiThread { result.success(name) }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("save_failed", e.message, null) }
+            }
+        }
+    }
+
+    private fun copyToFolder(src: File, tree: Uri): String {
+        // 확장자와 맞지 않는 타입을 주면 시스템이 번호를 확장자 뒤에 붙인다
+        val type = MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(src.extension.lowercase()) ?: "application/octet-stream"
+        val dest = DocumentsContract.createDocument(
+            contentResolver, folderDocument(tree), type, src.name
+        ) ?: throw IllegalStateException("파일을 만들 수 없음")
+        try {
+            contentResolver.openOutputStream(dest)!!.use { out ->
+                src.inputStream().use { it.copyTo(out) }
+            }
+            return displayNameOf(dest) ?: src.name
+        } catch (e: Exception) {
+            // 쓰다 만 파일을 남기지 않는다. 지우지 못해도 원래 오류를 알린다
+            runCatching { DocumentsContract.deleteDocument(contentResolver, dest) }
+            throw e
+        }
     }
 
     // 설치 여부는 사용자가 시스템 화면에서 정한다. 서명 키가 지금 앱과 다르면 Android가 거부한다.

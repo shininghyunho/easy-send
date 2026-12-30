@@ -1,6 +1,3 @@
-import 'dart:io';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -78,15 +75,26 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('저장 폴더'),
-            // Android는 MediaStore 경유 Downloads 고정 (S3)
-            subtitle: Text(Platform.isAndroid
-                ? 'Downloads (고정)'
-                : controller.settings.saveDirPath),
+            subtitle: Text(controller.saveFolderLabel),
             trailing: OutlinedButton(
-              onPressed: Platform.isAndroid || _applying ? null : _pickSaveDir,
+              onPressed: _applying ? null : _pickSaveDir,
               child: const Text('변경'),
             ),
           ),
+          if (controller.saveFolderUnavailable)
+            Text(
+              saveFolderUnavailableMessage,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          // Android 11부터 폴더 선택 화면에서 Downloads를 고를 수 없어 따로 둔다
+          if (controller.settings.androidFolder != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: _applying ? null : _resetSaveDir,
+                child: const Text('Downloads로 되돌리기'),
+              ),
+            ),
           const Divider(height: 32),
           Text('IP 직접 입력', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 4),
@@ -158,15 +166,24 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
       _toast('지금 이름과 같습니다');
       return;
     }
-    await _apply(settings.copyWith(alias: alias), '기기 이름을 적용했습니다');
+    await _apply(settings.withAlias(alias), '기기 이름을 적용했습니다');
   }
 
   Future<void> _pickSaveDir() async {
-    final path = await FilePicker.platform.getDirectoryPath();
-    if (path == null) return;
-    final settings = ref.read(appControllerProvider).settings;
-    await _apply(settings.copyWith(saveDirPath: path), '저장 폴더를 변경했습니다');
+    final AppSettings? next;
+    try {
+      next = await ref.read(appControllerProvider).pickSaveFolder();
+    } catch (_) {
+      _toast('폴더를 선택하지 못했습니다');
+      return;
+    }
+    if (next == null || !mounted) return;
+    await _apply(next, '저장 폴더를 변경했습니다');
   }
+
+  Future<void> _resetSaveDir() => _apply(
+      ref.read(appControllerProvider).settings.withAndroidFolder(null),
+      '저장 폴더를 변경했습니다');
 
   Future<void> _apply(AppSettings next, String successMessage) async {
     setState(() => _applying = true);
