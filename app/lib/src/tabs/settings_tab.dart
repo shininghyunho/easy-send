@@ -6,7 +6,10 @@ import '../device_name.dart';
 import '../format.dart';
 import '../providers.dart';
 import '../rust/api/easy_send.dart';
+import '../theme.dart';
 import '../update/update_view.dart';
+import '../widgets/glass.dart';
+import '../widgets/tickets.dart';
 
 /// PRD 4.1 기본 서비스 포트.
 const _defaultServicePort = 53318;
@@ -43,11 +46,33 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
     final controller = ref.watch(appControllerProvider);
     return ListenableBuilder(
       listenable: controller,
-      builder: (context, _) => ListView(
-        padding: const EdgeInsets.all(16),
+      builder: (context, _) {
+        final device = _deviceCard(controller);
+        final address = _addressCard();
+        final trusted = _trustedCard(controller);
+        const about = _SettingsCard(title: '앱 정보', children: [UpdateTile()]);
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+              20, 12, 20, MediaQuery.paddingOf(context).bottom + 8),
+          child: isWideLayout(context)
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 20,
+                  children: [
+                    Expanded(child: Column(children: [device, about])),
+                    Expanded(child: Column(children: [address, trusted])),
+                  ],
+                )
+              : Column(children: [device, address, trusted, about]),
+        );
+      },
+    );
+  }
+
+  Widget _deviceCard(AppController controller) => _SettingsCard(
+        title: '내 기기',
         children: [
-          Text('내 기기', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Row(
             children: [
               Expanded(
@@ -55,7 +80,6 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                   controller: _alias,
                   decoration: InputDecoration(
                     labelText: '기기 이름 (alias)',
-                    border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       tooltip: '무작위 이름',
                       icon: const Icon(Icons.casino_outlined),
@@ -64,71 +88,75 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               FilledButton(
                 onPressed: _applying ? null : _applyAlias,
                 child: const Text('적용'),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('저장 폴더'),
             subtitle: Text(controller.saveFolderLabel),
-            trailing: OutlinedButton(
+            trailing: FilledButton.tonal(
               onPressed: _applying ? null : _pickSaveDir,
               child: const Text('변경'),
             ),
           ),
-          if (controller.saveFolderUnavailable)
-            Text(
-              saveFolderUnavailableMessage,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
+          if (controller.saveFolderUnavailable) const SaveFolderNotice(),
           // Android 11부터 폴더 선택 화면에서 Downloads를 고를 수 없어 따로 둔다
           if (controller.settings.androidFolder != null)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: _applying ? null : _resetSaveDir,
-                child: const Text('Downloads로 되돌리기'),
-              ),
+            TextButton(
+              onPressed: _applying ? null : _resetSaveDir,
+              child: const Text('Downloads로 되돌리기'),
             ),
-          const Divider(height: 32),
-          Text('IP 직접 입력', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 4),
+        ],
+      );
+
+  Widget _addressCard() => _SettingsCard(
+        title: 'IP 직접 입력',
+        children: [
           Text(
             '멀티캐스트가 막힌 네트워크에서 상대 기기를 목록에 추가합니다.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 14),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: TextField(
                   controller: _manualAddress,
                   decoration: const InputDecoration(
-                    labelText: '192.168.0.10 또는 192.168.0.10:53318',
-                    border: OutlineInputBorder(),
+                    labelText: '기기 주소',
+                    helperText: '192.168.0.10 또는 192.168.0.10:53318',
+                    helperMaxLines: 2,
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: _addingManual ? null : _addManualDevice,
-                child: _addingManual
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('추가'),
+              const SizedBox(width: 10),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: FilledButton(
+                  onPressed: _addingManual ? null : _addManualDevice,
+                  child: _addingManual
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Text('추가'),
+                ),
               ),
             ],
           ),
-          const Divider(height: 32),
-          Text('신뢰 기기', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
+        ],
+      );
+
+  Widget _trustedCard(AppController controller) => _SettingsCard(
+        title: '신뢰 기기',
+        children: [
           if (controller.trusted.isEmpty)
             Text('아직 없습니다. 첫 전송을 승인하면 여기에 저장됩니다.',
                 style: Theme.of(context).textTheme.bodySmall),
@@ -138,22 +166,16 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
               leading: const Icon(Icons.verified_user_outlined),
               title: Text(device.alias),
               subtitle: Text(
-                  '${shortFingerprint(device.fingerprint)} · 최초 승인 '
+                  '${shortFingerprint(device.fingerprint)}\n최초 승인 '
                   '${DateTime.parse(device.trustedAt).toLocal().toString().substring(0, 16)}'),
               trailing: IconButton(
                 tooltip: '신뢰 해제',
                 icon: const Icon(Icons.delete_outline),
-                onPressed: () =>
-                    controller.removeTrusted(device.fingerprint),
+                onPressed: () => controller.removeTrusted(device.fingerprint),
               ),
             ),
-          const Divider(height: 32),
-          Text('앱 정보', style: Theme.of(context).textTheme.titleMedium),
-          const UpdateTile(),
         ],
-      ),
-    );
-  }
+      );
 
   Future<void> _applyAlias() async {
     final alias = _alias.text.trim();
@@ -232,4 +254,31 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
   }
+}
+
+class _SettingsCard extends StatelessWidget {
+  const _SettingsCard({required this.title, required this.children});
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Glass(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              ...children,
+            ],
+          ),
+        ),
+      );
 }

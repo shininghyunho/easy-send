@@ -55,6 +55,10 @@ class _FakeRustApi implements RustLibApi {
       _bridged(StreamController<List<DeviceSnapshot>>.broadcast().stream);
 
   @override
+  Stream<ReceiveProgress?> crateApiEasySendNodeReceiveEvents() =>
+      const Stream.empty();
+
+  @override
   Stream<SavedFileEvent> crateApiEasySendNodeSavedEvents() =>
       _bridged(_saved.stream);
 
@@ -73,6 +77,10 @@ class _FakeRustApi implements RustLibApi {
 
 /// 화면이 읽는 값만 채우고, 적용 결과는 테스트가 직접 정한다.
 class _FakeAppController extends ChangeNotifier implements AppController {
+  @override
+  final deviceType = 'mobile';
+  @override
+  final receiving = ValueNotifier<ReceiveProgress?>(null);
   @override
   AppSettings settings = const AppSettings(alias: 'old', saveDirPath: '/tmp');
   @override
