@@ -381,21 +381,27 @@ fn stalled_file(dir: &Path, content: &'static [u8]) -> (std::path::PathBuf, std:
     (path, release)
 }
 
-// Windows에는 mkfifo가 없어 이름 있는 파이프를 쓴다. 이름은 PC 전체에서 겹치지 않아야 한다
+// Windows에는 mkfifo가 없어 이름 있는 파이프를 쓴다. 이름은 PC 전체에서 겹치지 않아야 한다.
+// 테스트의 런타임이 끝날 때도 파이프가 닫히도록 별도 스레드의 런타임에서 다룬다
 #[cfg(windows)]
-fn stalled_file(
-    dir: &Path,
-    content: &'static [u8],
-) -> (std::path::PathBuf, tokio::sync::oneshot::Sender<()>) {
+fn stalled_file(dir: &Path, content: &'static [u8]) -> (std::path::PathBuf, std::sync::mpsc::Sender<()>) {
     let unique = dir.file_name().unwrap().to_str().unwrap();
     let path = std::path::PathBuf::from(format!(r"\\.\pipe\easy-send-{unique}"));
-    let mut pipe = tokio::net::windows::named_pipe::ServerOptions::new().create(&path).unwrap();
-    let (release, released) = tokio::sync::oneshot::channel::<()>();
-    tokio::spawn(async move {
-        pipe.connect().await.unwrap();
-        tokio::io::AsyncWriteExt::write_all(&mut pipe, content).await.unwrap();
-        let _ = released.await;
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (created, ready) = std::sync::mpsc::channel::<()>();
+    let name = path.clone();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let mut pipe = tokio::net::windows::named_pipe::ServerOptions::new().create(name).unwrap();
+            created.send(()).unwrap();
+            pipe.connect().await.unwrap();
+            tokio::io::AsyncWriteExt::write_all(&mut pipe, content).await.unwrap();
+            let _ = released.recv();
+            pipe.disconnect().unwrap();
+        });
     });
+    ready.recv().unwrap();
     (path, release)
 }
 
