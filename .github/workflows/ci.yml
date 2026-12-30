@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  flutter:
+    # macOS에서만 실행되는 테스트가 있다
+    runs-on: macos-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      # 외부 코드(rust_builder/cargokit)를 빼려고 검사할 폴더를 지정한다
+      - run: flutter analyze --no-fatal-infos lib test integration_test
+      - run: flutter test
+
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: app/rust
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --locked
