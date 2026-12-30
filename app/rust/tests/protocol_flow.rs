@@ -155,6 +155,25 @@ async fn approve_two_files_saves_bytes_and_records_trust() {
     assert!(trusted.contains("tx"));
 }
 
+// 디스크 버퍼(256KB)보다 크고 나누어떨어지지 않는 파일도 순서와 끝부분까지 그대로 저장된다
+#[tokio::test]
+async fn file_larger_than_buffer_is_saved_intact() {
+    let rx = start_receiver(true, None).await;
+    let (sender, tx_dir) = sender_for(&rx);
+    // 덩어리의 순서가 바뀌거나 빠지면 드러나도록 위치마다 값이 다른 내용을 쓴다
+    let content: Vec<u8> = (0..250_001u32).flat_map(u32::to_le_bytes).collect();
+    let path = write_file(tx_dir.path(), "big.bin", &content);
+    let files = HashMap::from([("f1".to_string(), meta_of("big.bin", &content))]);
+
+    let session = sender.prepare_upload(files).await.unwrap();
+    sender
+        .upload_file(&session.session_id, "f1", &session.tokens["f1"], &path, content.len() as u64, None)
+        .await
+        .unwrap();
+
+    assert!(std::fs::read(rx.save_dir.path().join("big.bin")).unwrap() == content);
+}
+
 // Windows에서 쓸 수 없는 글자가 든 이름도 저장된다. 다른 OS에서는 이름을 바꾸지 않는다
 #[tokio::test]
 async fn name_with_windows_forbidden_chars_is_saved() {

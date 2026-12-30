@@ -4,6 +4,7 @@ use crate::core::protocol::{
     SERVICE_PORT,
 };
 use crate::core::security::{Identity, TrustStore};
+use crate::core::transfer::FILE_BUF_SIZE;
 use anyhow::Result;
 use futures_util::future::BoxFuture;
 use http_body_util::{BodyExt, Full, Limited};
@@ -16,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncWriteExt, BufWriter};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
@@ -437,7 +438,7 @@ async fn save_body(
     let name = if cfg!(windows) { windows_safe_name(&name) } else { name };
     let target = resolve_collision(save_dir, &name);
 
-    let mut file = tokio::fs::File::create(&target).await?;
+    let mut file = BufWriter::with_capacity(FILE_BUF_SIZE, tokio::fs::File::create(&target).await?);
     let mut written: u64 = 0;
     let result: Result<()> = async {
         while let Some(frame) = tokio::time::timeout(idle_timeout, body.frame()).await? {
