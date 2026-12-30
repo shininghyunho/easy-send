@@ -68,6 +68,10 @@ class SendController extends Notifier<SendProgress?> {
   @override
   SendProgress? build() {
     ref.onDispose(() => _dismissTimer?.cancel());
+    listenSelf((_, next) {
+      final app = ref.read(appControllerProvider);
+      if (app.isAndroid) app.setTransferring('send', next?.inFlight ?? false);
+    });
     return null;
   }
 

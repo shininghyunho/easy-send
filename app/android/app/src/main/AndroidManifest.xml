@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
     <!-- 앱 안에서 받은 업데이트 APK의 설치 화면을 여는 데 필요 (ADR-007) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- 전송 중에 화면을 벗어나도 연결이 끊기지 않게 하는 TransferService에 필요 (#38).
+         connectedDevice는 위의 CHANGE_WIFI_MULTICAST_STATE 같은 네트워크 권한도 요구한다 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
     <application
         android:label="easy-send"
         android:name="${applicationName}"
@@ -39,6 +43,10 @@
                 <data android:mimeType="*/*"/>
             </intent-filter>
         </activity>
+        <service
+            android:name=".TransferService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice"/>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
