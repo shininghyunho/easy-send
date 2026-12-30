@@ -91,6 +91,7 @@ class AppController extends ChangeNotifier {
   NodeStatus? _node;
   StreamSubscription<List<DeviceSnapshot>>? _deviceSub;
   StreamSubscription<SavedFileEvent>? _savedSub;
+  StreamSubscription<ReceiveProgress?>? _receiveSub;
   // 설정 변경으로 노드가 재시작돼도 UI 구독은 이 스트림 하나로 유지
   final _devicesOut = StreamController<List<DeviceSnapshot>>.broadcast();
   List<DeviceSnapshot> _currentDevices = const [];
@@ -100,6 +101,9 @@ class AppController extends ChangeNotifier {
 
   /// 이번 실행에서 받은 파일 (최신순, 영속 없음 — R5 히스토리 비목표).
   final recentReceived = <File>[];
+
+  /// 받는 중이면 진행률, 아니면 null. 자주 바뀌어서 다른 상태와 따로 알린다.
+  final receiving = ValueNotifier<ReceiveProgress?>(null);
 
   /// 신뢰 기기 캐시 — 시작·승인·추가·해제 시 Rust에서 다시 읽는다.
   List<TrustedDeviceView> trusted = const [];
@@ -119,6 +123,7 @@ class AppController extends ChangeNotifier {
       ? _settings.androidFolder?.name ?? 'Downloads'
       : _saveDirPath;
 
+  String get deviceType => isAndroid ? 'mobile' : 'desktop';
   AppSettings get settings => _settings;
   int get port => _node?.port ?? 0;
   String get fingerprint => _node?.fingerprint ?? '';
@@ -192,7 +197,7 @@ class AppController extends ChangeNotifier {
         baseDir: _baseDir.path,
         saveDir: _saveDirPath,
         alias: _settings.alias,
-        deviceType: isAndroid ? 'mobile' : 'desktop',
+        deviceType: deviceType,
       ),
       onApproval: _onApproval,
     );
@@ -201,6 +206,8 @@ class AppController extends ChangeNotifier {
       _devicesOut.add(list);
     });
     _savedSub = nodeSavedEvents().listen(_onSaved);
+    _receiveSub =
+        nodeReceiveEvents().listen((progress) => receiving.value = progress);
     await _refreshTrusted();
     notifyListeners();
   }
@@ -284,8 +291,11 @@ class AppController extends ChangeNotifier {
     // 여기서 기다리면 아래 nodeStop에 도달하지 못한다. 이벤트 전달은 즉시 멈춘다.
     unawaited(_deviceSub?.cancel());
     unawaited(_savedSub?.cancel());
+    unawaited(_receiveSub?.cancel());
     _deviceSub = null;
     _savedSub = null;
+    _receiveSub = null;
+    receiving.value = null;
     await nodeStop();
   }
 

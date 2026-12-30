@@ -9,8 +9,10 @@ import 'src/rust/frb_generated.dart';
 import 'src/tabs/receive_tab.dart';
 import 'src/tabs/send_tab.dart';
 import 'src/tabs/settings_tab.dart';
+import 'src/theme.dart';
 import 'src/update/update_controller.dart';
 import 'src/update/update_view.dart';
+import 'src/widgets/glass.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
@@ -50,10 +52,7 @@ class _EasySendAppState extends ConsumerState<EasySendApp> {
     return MaterialApp(
       title: 'easy-send',
       navigatorKey: navigatorKey,
-      theme: ThemeData(
-        colorSchemeSeed: Colors.teal,
-        useMaterial3: true,
-      ),
+      theme: buildTheme(),
       home: const HomeScreen(),
     );
   }
@@ -105,19 +104,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (hasShare) setState(() => _index = 1); // 보내기 탭
     });
     return Scaffold(
-      body: SafeArea(
-        child: IndexedStack(
-          index: _index,
-          children: const [ReceiveTab(), SendTab(), SettingsTab()],
-        ),
+      // 목록이 떠 있는 탭 막대 뒤로 지나가게 한다
+      extendBody: true,
+      body: Stack(
+        children: [
+          const Positioned.fill(child: GlassBackground()),
+          SafeArea(
+            bottom: false,
+            child: IndexedStack(
+              index: _index,
+              children: const [ReceiveTab(), SendTab(), SettingsTab()],
+            ),
+          ),
+        ],
       ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: GlassNavBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.download), label: '받기'),
-          NavigationDestination(icon: Icon(Icons.send), label: '보내기'),
-          NavigationDestination(icon: Icon(Icons.settings), label: '설정'),
+        onSelected: (i) => setState(() => _index = i),
+        tabs: const [
+          (icon: Icons.file_download_outlined, label: '받기'),
+          (icon: Icons.send_outlined, label: '보내기'),
+          (icon: Icons.tune, label: '설정'),
         ],
       ),
     );

@@ -3,7 +3,7 @@
 use crate::core::discovery::{Device, DevicesChangedFn, Discoverer};
 use crate::core::protocol::{FileMeta, PeerInfo};
 use crate::core::security::{Identity, TrustStore};
-use crate::core::transfer::recv::{ApprovalFn, Receiver, SavedFn, TransferRequest};
+use crate::core::transfer::recv::{ApprovalFn, ReceiveFn, Receiver, SavedFn, TransferRequest};
 use crate::core::transfer::send::{exchange_info as core_exchange_info, ProgressFn, Sender};
 use crate::frb_generated::StreamSink;
 use anyhow::{Context, Result};
@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 pub struct NodeConfig {
     pub base_dir: String,
@@ -52,6 +52,17 @@ pub struct ApprovalRequest {
 pub struct SavedFileEvent {
     pub path: String,
     pub from_alias: String,
+}
+
+#[derive(Clone)]
+pub struct ReceiveProgress {
+    pub from_alias: String,
+    pub from_device_type: String,
+    pub file_index: u32,
+    pub file_count: u32,
+    pub file_name: String,
+    pub received_bytes: i64,
+    pub total_bytes: i64,
 }
 
 pub struct TrustedDeviceView {
@@ -116,6 +127,7 @@ struct Node {
     discoverer: Discoverer,
     device_tx: broadcast::Sender<Vec<DeviceSnapshot>>,
     saved_tx: broadcast::Sender<SavedFileEvent>,
+    receiving_rx: watch::Receiver<Option<ReceiveProgress>>,
     last_devices: Arc<Mutex<Vec<DeviceSnapshot>>>,
 }
 
@@ -191,6 +203,19 @@ pub async fn node_start(
         });
     });
 
+    let (receiving_tx, receiving_rx) = watch::channel(None);
+    let on_progress: ReceiveFn = Arc::new(move |progress| {
+        let _ = receiving_tx.send(progress.map(|p| ReceiveProgress {
+            from_alias: p.from_alias,
+            from_device_type: p.from_device_type,
+            file_index: p.file_index as u32,
+            file_count: p.file_count as u32,
+            file_name: p.file_name,
+            received_bytes: p.received_bytes as i64,
+            total_bytes: p.total_bytes as i64,
+        }));
+    });
+
     let receiver = Receiver::start(
         &identity,
         trust.clone(),
@@ -198,6 +223,8 @@ pub async fn node_start(
         self_info.clone(),
         approval,
         Some(on_saved),
+        Some(on_progress),
+        None,
         None,
     )
     .await?;
@@ -225,6 +252,7 @@ pub async fn node_start(
         discoverer,
         device_tx,
         saved_tx,
+        receiving_rx,
         last_devices,
     }));
     Ok(status)
@@ -277,6 +305,20 @@ pub async fn node_saved_events(sink: StreamSink<SavedFileEvent>) -> Result<()> {
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => return,
+            }
+        }
+    });
+    Ok(())
+}
+
+// 받는 중이면 진행률, 아니면 None. 화면이 느려도 밀리지 않도록 최신 값만 보낸다
+pub async fn node_receive_events(sink: StreamSink<Option<ReceiveProgress>>) -> Result<()> {
+    let mut rx = current()?.receiving_rx.clone();
+    tokio::spawn(async move {
+        loop {
+            let progress = rx.borrow_and_update().clone();
+            if sink.add(progress).is_err() || rx.changed().await.is_err() {
+                return;
             }
         }
     });

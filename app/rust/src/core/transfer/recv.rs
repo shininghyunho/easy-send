@@ -37,6 +37,27 @@ pub struct SavedFile {
 
 pub type SavedFn = Arc<dyn Fn(SavedFile) + Send + Sync>;
 
+#[derive(Clone)]
+pub struct IncomingProgress {
+    pub from_alias: String,
+    pub from_device_type: String,
+    pub file_index: usize,
+    pub file_count: usize,
+    pub file_name: String,
+    pub received_bytes: u64,
+    pub total_bytes: u64,
+}
+
+// 받는 중이면 Some, 완료·취소·연결 끊김으로 끝나면 None.
+// 순서가 바뀌지 않도록 상태 잠금을 쥔 채 호출하므로 콜백은 바로 반환해야 한다
+pub type ReceiveFn = Arc<dyn Fn(Option<IncomingProgress>) + Send + Sync>;
+
+// 이 시간 동안 데이터가 오지 않으면 연결이 끊긴 것으로 본다
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
+// 청크마다 알리지 않도록 이만큼 받을 때마다 알린다
+const PROGRESS_STEP: u64 = 1 << 20;
+
 enum State {
     Idle,
     Pending,
@@ -45,10 +66,12 @@ enum State {
 
 struct Session {
     id: String,
-    from_alias: String,
     files: HashMap<String, FileMeta>,
     tokens: HashMap<String, String>,
     received: HashSet<String>,
+    uploads_started: usize,
+    progress: IncomingProgress,
+    notified_bytes: u64,
 }
 
 struct Shared {
@@ -56,10 +79,64 @@ struct Shared {
     save_dir: PathBuf,
     on_approval: ApprovalFn,
     on_saved: Option<SavedFn>,
+    on_progress: Option<ReceiveFn>,
     approval_timeout: Duration,
+    idle_timeout: Duration,
     state: Mutex<State>,
     trust: Arc<Mutex<TrustStore>>,
     port: u16,
+}
+
+impl Shared {
+    fn notify(&self, progress: Option<IncomingProgress>) {
+        if let Some(on_progress) = &self.on_progress {
+            on_progress(progress);
+        }
+    }
+
+    // 이미 끝났거나 다른 세션으로 바뀌었으면 아무것도 하지 않는다
+    fn with_session<T>(&self, id: &str, f: impl FnOnce(&mut Session) -> T) -> Option<T> {
+        match &mut *self.state.lock().unwrap() {
+            State::Sending(session) if session.id == id => Some(f(session)),
+            _ => None,
+        }
+    }
+
+    fn end_session(&self, id: &str) -> bool {
+        let mut state = self.state.lock().unwrap();
+        match &*state {
+            State::Sending(session) if session.id == id => {
+                *state = State::Idle;
+                self.notify(None);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn add_received(&self, id: &str, bytes: u64) {
+        self.with_session(id, |session| {
+            session.progress.received_bytes += bytes;
+            let received = session.progress.received_bytes;
+            if received - session.notified_bytes >= PROGRESS_STEP
+                || received == session.progress.total_bytes
+            {
+                session.notified_bytes = received;
+                self.notify(Some(session.progress.clone()));
+            }
+        });
+    }
+}
+
+// 다음 업로드가 시작되지 않으면 세션을 끝낸다. 업로드 도중의 끊김은 save_body가 맡는다
+fn expect_upload(shared: &Arc<Shared>, id: &str, uploads_started: usize) {
+    let (shared, id) = (shared.clone(), id.to_string());
+    tokio::spawn(async move {
+        tokio::time::sleep(shared.idle_timeout).await;
+        if shared.with_session(&id, |s| s.uploads_started) == Some(uploads_started) {
+            shared.end_session(&id);
+        }
+    });
 }
 
 pub struct Receiver {
@@ -76,7 +153,9 @@ impl Receiver {
         self_info: PeerInfo,
         on_approval: ApprovalFn,
         on_saved: Option<SavedFn>,
+        on_progress: Option<ReceiveFn>,
         approval_timeout: Option<Duration>,
+        idle_timeout: Option<Duration>,
     ) -> Result<Receiver> {
         let listener = match TcpListener::bind(("0.0.0.0", SERVICE_PORT)).await {
             Ok(l) => l,
@@ -90,7 +169,9 @@ impl Receiver {
             save_dir: save_dir.to_path_buf(),
             on_approval,
             on_saved,
+            on_progress,
             approval_timeout: approval_timeout.unwrap_or(APPROVAL_TIMEOUT),
+            idle_timeout: idle_timeout.unwrap_or(IDLE_TIMEOUT),
             state: Mutex::new(State::Idle),
             trust,
             port,
@@ -208,16 +289,27 @@ async fn handle_prepare(
 
     let session = Session {
         id: random_hex16(),
-        from_alias: prepare.info.alias.clone(),
-        files: prepare.files.clone(),
         tokens: prepare.files.keys().map(|id| (id.clone(), random_hex16())).collect(),
         received: HashSet::new(),
+        uploads_started: 0,
+        progress: IncomingProgress {
+            from_alias: prepare.info.alias,
+            from_device_type: prepare.info.device_type,
+            file_index: 0,
+            file_count: prepare.files.len(),
+            file_name: String::new(),
+            received_bytes: 0,
+            total_bytes: prepare.files.values().map(|f| f.size).fold(0, u64::saturating_add),
+        },
+        notified_bytes: 0,
+        files: prepare.files,
     };
     let response = PrepareUploadResponse {
         session_id: session.id.clone(),
         tokens: session.tokens.clone(),
     };
     *shared.state.lock().unwrap() = State::Sending(session);
+    expect_upload(&shared, &response.session_id, 0);
     json(&response)
 }
 
@@ -236,39 +328,55 @@ async fn handle_upload(
         query.get("token").cloned().unwrap_or_default(),
     );
 
-    let (meta, from_alias) = {
-        let state = shared.state.lock().unwrap();
-        let State::Sending(session) = &*state else {
-            return status(StatusCode::NOT_FOUND);
-        };
-        let valid = session.id == session_id
-            && token.is_empty() == false
+    let started = shared.with_session(&session_id, |session| {
+        let valid = token.is_empty() == false
             && session.tokens.get(&file_id) == Some(&token)
             && session.received.contains(&file_id) == false;
         if valid == false {
-            return status(StatusCode::NOT_FOUND);
+            return None;
         }
-        (session.files[&file_id].clone(), session.from_alias.clone())
+        let meta = session.files[&file_id].clone();
+        session.uploads_started += 1;
+        session.progress.file_index = session.received.len();
+        session.progress.file_name = meta.name.clone();
+        shared.notify(Some(session.progress.clone()));
+        Some((meta, session.progress.from_alias.clone()))
+    });
+    let Some((meta, from_alias)) = started.flatten() else {
+        return status(StatusCode::NOT_FOUND);
     };
 
-    match save_body(&shared.save_dir, &meta, req.into_body()).await {
+    let saved = save_body(
+        &shared.save_dir,
+        &meta,
+        req.into_body(),
+        shared.idle_timeout,
+        |bytes| shared.add_received(&session_id, bytes),
+    )
+    .await;
+    match saved {
         Ok(path) => {
-            let mut state = shared.state.lock().unwrap();
-            if let State::Sending(session) = &mut *state {
+            let remaining = shared.with_session(&session_id, |session| {
                 session.received.insert(file_id);
-                if session.received.len() == session.files.len() {
-                    *state = State::Idle;
+                (session.files.len() - session.received.len(), session.uploads_started)
+            });
+            match remaining {
+                Some((0, _)) => {
+                    shared.end_session(&session_id);
                 }
+                Some((_, uploads_started)) => {
+                    expect_upload(&shared, &session_id, uploads_started)
+                }
+                None => {}
             }
-            drop(state);
             if let Some(on_saved) = &shared.on_saved {
                 on_saved(SavedFile { path, from: from_alias });
             }
             status(StatusCode::OK)
         }
         Err(_) => {
-            // 수신 측 내부 오류(디스크 부족·크기 불일치)는 세션째 중단한다 (4.3 코드 500)
-            *shared.state.lock().unwrap() = State::Idle;
+            // 수신 측 내부 오류(디스크 부족·크기 불일치)와 연결 끊김은 세션째 중단한다 (4.3 코드 500)
+            shared.end_session(&session_id);
             status(StatusCode::INTERNAL_SERVER_ERROR)
         }
     }
@@ -284,18 +392,20 @@ async fn handle_cancel(
         .map(query_params)
         .unwrap_or_default();
     let session_id = query.get("sessionId").cloned().unwrap_or_default();
-    let mut state = shared.state.lock().unwrap();
-    if let State::Sending(session) = &*state {
-        if session.id == session_id {
-            *state = State::Idle;
-            return status(StatusCode::OK);
-        }
+    if shared.end_session(&session_id) {
+        return status(StatusCode::OK);
     }
     status(StatusCode::NOT_FOUND)
 }
 
 // 바디를 저장 폴더에 쓴다. 같은 이름이 있으면 "name (1).ext" 식 번호 부여 (덮어쓰기 금지, 4.3)
-async fn save_body(save_dir: &Path, meta: &FileMeta, mut body: Incoming) -> Result<PathBuf> {
+async fn save_body(
+    save_dir: &Path,
+    meta: &FileMeta,
+    mut body: Incoming,
+    idle_timeout: Duration,
+    on_chunk: impl Fn(u64),
+) -> Result<PathBuf> {
     // 경로 조작 차단 — 파일명 성분만 사용
     let name = Path::new(&meta.name)
         .file_name()
@@ -306,10 +416,11 @@ async fn save_body(save_dir: &Path, meta: &FileMeta, mut body: Incoming) -> Resu
     let mut file = tokio::fs::File::create(&target).await?;
     let mut written: u64 = 0;
     let result: Result<()> = async {
-        while let Some(frame) = body.frame().await {
+        while let Some(frame) = tokio::time::timeout(idle_timeout, body.frame()).await? {
             if let Some(data) = frame?.data_ref() {
                 file.write_all(data).await?;
                 written += data.len() as u64;
+                on_chunk(data.len() as u64);
             }
         }
         file.flush().await?;

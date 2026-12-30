@@ -7,6 +7,7 @@ import 'package:easy_send_app/src/providers.dart';
 import 'package:easy_send_app/src/rust/api/easy_send.dart';
 import 'package:easy_send_app/src/rust/frb_generated.dart';
 import 'package:easy_send_app/src/tabs/receive_tab.dart';
+import 'package:easy_send_app/src/widgets/tickets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,6 +37,10 @@ class _FakeRustApi implements RustLibApi {
 
   @override
   Stream<List<DeviceSnapshot>> crateApiEasySendNodeDeviceEvents() =>
+      const Stream.empty();
+
+  @override
+  Stream<ReceiveProgress?> crateApiEasySendNodeReceiveEvents() =>
       const Stream.empty();
 
   @override
@@ -85,13 +90,13 @@ void main() {
   }
 
   List<String> shownNames(WidgetTester tester) => tester
-      .widgetList<ListTile>(find.byType(ListTile))
-      .map((tile) => (tile.title! as Text).data!)
+      .widgetList<ListTicket>(find.byType(ListTicket))
+      .map((ticket) => ticket.title)
       .toList();
 
   Future<void> removeAt(WidgetTester tester, int index) async {
     final button = find.descendant(
-      of: find.byType(ListTile).at(index),
+      of: find.byType(ListTicket).at(index),
       matching: find.byTooltip('목록에서 지우기'),
     );
     await tester.ensureVisible(button);
