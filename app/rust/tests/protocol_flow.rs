@@ -6,6 +6,7 @@ use rust_lib_easy_send_app::core::transfer::recv::{IncomingProgress, Receiver};
 use rust_lib_easy_send_app::core::transfer::send::Sender;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
@@ -300,6 +301,64 @@ async fn concurrent_prepare_returns_409() {
     let err = second.prepare_upload(files).await.unwrap_err();
     assert!(err.to_string().contains("busy"), "{err:#}");
     assert!(pending.await.unwrap().is_ok());
+}
+
+// 승인 대기 중에 상대가 사라져도 다음 요청을 받을 수 있다
+#[tokio::test]
+async fn disconnect_while_pending_returns_to_idle() {
+    let config_dir = TempDir::new().unwrap();
+    let save_dir = TempDir::new().unwrap();
+    let identity = Identity::load_or_create(config_dir.path()).unwrap();
+    let trust = TrustStore::open(config_dir.path()).unwrap();
+    let self_info = PeerInfo {
+        alias: "rx".to_string(),
+        device_type: "desktop".to_string(),
+        fingerprint: identity.fingerprint.clone(),
+        port: 0,
+    };
+    // 첫 요청에는 답하지 않고, 두 번째 요청부터 승인한다
+    let asked = Arc::new(AtomicUsize::new(0));
+    let asked_count = asked.clone();
+    let rx = TestReceiver {
+        fingerprint: identity.fingerprint.clone(),
+        receiver: Receiver::start(
+            &identity,
+            Arc::new(Mutex::new(trust)),
+            save_dir.path(),
+            self_info,
+            Arc::new(move |_req| {
+                let first = asked_count.fetch_add(1, Ordering::SeqCst) == 0;
+                Box::pin(async move {
+                    if first {
+                        futures_util::future::pending::<()>().await;
+                    }
+                    true
+                })
+            }),
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap(),
+        save_dir,
+        config_dir,
+        progress: Default::default(),
+    };
+    let (first, _d1) = sender_for(&rx);
+    let (second, _d2) = sender_for(&rx);
+    let files = HashMap::from([("f1".to_string(), meta_of("x", b"x"))]);
+    let first_files = files.clone();
+    let pending = tokio::spawn(async move { first.prepare_upload(first_files).await });
+    while asked.load(Ordering::SeqCst) == 0 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    pending.abort();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    second.prepare_upload(files).await.unwrap();
 }
 
 // 토큰 무효 = 404, 취소 후 업로드 = 404 (4.3 에러 표)
