@@ -166,6 +166,29 @@ void main() {
     expect(find.text('100%'), findsNothing);
   });
 
+  testWidgets('받기 시작하면 받기 탭으로 이동하고, 받는 중에 옮긴 탭은 그대로 둔다', (tester) async {
+    int selectedTab() =>
+        tester.widget<GlassNavBar>(find.byType(GlassNavBar)).selectedIndex;
+    await pumpApp(tester);
+
+    for (final (tab, index) in [('보내기', 1), ('설정', 2)]) {
+      await tester.tap(find.text(tab).last);
+      await tester.pumpAndSettle();
+      expect(selectedTab(), index);
+
+      await receive(tester, _progress(0));
+      expect(selectedTab(), 0);
+
+      await tester.tap(find.text(tab).last);
+      await tester.pumpAndSettle();
+      await receive(tester, _progress(500));
+      expect(selectedTab(), index);
+
+      await receive(tester, null);
+      expect(selectedTab(), index);
+    }
+  });
+
   test('받는 중에 설정을 바꿔 노드가 다시 시작되면 대기로 돌아간다', () async {
     api.receiving.add(_progress(500));
     await pumpEventQueue();
