@@ -10,8 +10,7 @@ permissions:
 
 jobs:
   flutter:
-    # macOS에서만 실행되는 테스트가 있다
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
       run:
@@ -26,6 +25,22 @@ jobs:
       # 외부 코드(rust_builder/cargokit)를 빼려고 검사할 폴더를 지정한다
       - run: flutter analyze --no-fatal-infos lib test integration_test
       - run: flutter test
+
+  # macOS에서만 실행되는 테스트가 있는 파일. Linux에서는 그 테스트를 건너뛴다
+  flutter-macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter test test/remove_received_test.dart test/update_test.dart
 
   rust:
     runs-on: ubuntu-latest

@@ -7,6 +7,7 @@ import 'package:easy_send_app/src/rust/api/easy_send.dart';
 import 'package:easy_send_app/src/rust/frb_generated.dart';
 import 'package:easy_send_app/src/tabs/send_tab.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -60,6 +61,11 @@ class _FakeAppController extends ChangeNotifier implements AppController {
 void main() {
   final rust = _FakeRustApi();
   setUpAll(() => RustLib.initMock(api: rust));
+
+  // 응답이 없으면 공유 오류 카드가 떠서 X 버튼이 두 개가 되기도 한다
+  setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+          const MethodChannel('easy_send/share'), (_) async => <String>[]));
 
   Future<void> pumpSendTab(WidgetTester tester) => tester.pumpWidget(
         ProviderScope(
