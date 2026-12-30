@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'format.dart';
+import 'providers.dart';
 import 'rust/api/easy_send.dart';
 
 class SendProgress {
@@ -93,6 +95,7 @@ class SendController extends Notifier<SendProgress?> {
       paths: files.map((f) => f.path).toList(),
     ).listen(_onEvent, onError: (Object e) {
       state = state?.copyWith(phase: SendPhase.failed, message: '$e');
+      clearPickedCopies();
     });
   }
 
@@ -122,6 +125,14 @@ class SendController extends Notifier<SendProgress?> {
             current.copyWith(phase: SendPhase.failed, message: event.message);
       case SendPhase.canceled:
         state = current.copyWith(phase: SendPhase.canceled);
+    }
+    if (state?.inFlight == false) clearPickedCopies();
+  }
+
+  /// Android의 파일 선택기는 고른 파일을 캐시에 복사해 두고 스스로 지우지 않는다.
+  void clearPickedCopies() {
+    if (ref.read(appControllerProvider).isAndroid) {
+      unawaited(FilePicker.platform.clearTemporaryFiles());
     }
   }
 
