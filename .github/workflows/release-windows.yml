@@ -1,0 +1,38 @@
+name: Release Windows
+
+on:
+  release:
+    types: [published]
+  # 실패했거나 이 파일이 생기기 전에 공개한 릴리스에 첨부할 때 태그를 적고 직접 실행한다
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 릴리스 태그 (예 v0.3.0)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build windows --release
+      - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "easy-send-$env:TAG-windows.zip"
+      - run: gh release upload $env:TAG "easy-send-$env:TAG-windows.zip" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
