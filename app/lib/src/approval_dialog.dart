@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'format.dart';
 import 'rust/api/easy_send.dart';
+import 'widgets/glass.dart';
+import 'widgets/tickets.dart';
 
 Future<bool?> showApprovalDialog(BuildContext context, ApprovalRequest request) {
   return showDialog<bool>(
@@ -45,53 +47,58 @@ class _ApprovalDialogState extends State<ApprovalDialog> {
   Widget build(BuildContext context) {
     final request = widget.request;
     final totalBytes = request.files.fold(0, (sum, m) => sum + m.size);
-    return AlertDialog(
-      title: Row(
+    final colors = Theme.of(context).colorScheme;
+    return TicketDialog(
+      title: '${request.senderAlias}의 전송 요청',
+      badge: request.isNewDevice
+          ? Container(
+              margin: const EdgeInsets.only(left: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: colors.errorContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '새 기기',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: colors.onErrorContainer,
+                ),
+              ),
+            )
+          : null,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: Text('${request.senderAlias}의 전송 요청')),
-          if (request.isNewDevice)
-            Chip(
-              label: const Text('새 기기'),
-              labelStyle: const TextStyle(fontSize: 12),
-              backgroundColor: Theme.of(context).colorScheme.errorContainer,
-              visualDensity: VisualDensity.compact,
+          Text('파일 ${request.files.length}개 · ${formatBytes(totalBytes)}'),
+          const SizedBox(height: 8),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final meta in request.files)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(fileIcon(meta.name)),
+                    title: Text(meta.name,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: Text(formatBytes(meta.size)),
+                  ),
+              ],
             ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '지문 ${shortFingerprint(request.senderFingerprint)}',
+            style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
+          ),
         ],
       ),
-      content: SizedBox(
-        width: 360,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('파일 ${request.files.length}개 · ${formatBytes(totalBytes)}'),
-            const SizedBox(height: 8),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final meta in request.files)
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.insert_drive_file_outlined),
-                      title: Text(meta.name,
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
-                      trailing: Text(formatBytes(meta.size)),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '지문 ${shortFingerprint(request.senderFingerprint)}',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
-      ),
       actions: [
-        TextButton(
+        FilledButton.tonal(
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('거절'),
         ),
@@ -109,12 +116,12 @@ Future<bool?> showTrustConfirmDialog(
     BuildContext context, {required String alias, required String fingerprint}) {
   return showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('새 기기'),
+    builder: (context) => TicketDialog(
+      title: '새 기기',
       content: Text(
           '$alias에 처음 보냅니다.\n지문 ${shortFingerprint(fingerprint)}\n이 기기를 신뢰할까요?'),
       actions: [
-        TextButton(
+        FilledButton.tonal(
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('취소'),
         ),

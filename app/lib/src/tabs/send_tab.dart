@@ -9,7 +9,8 @@ import '../approval_dialog.dart';
 import '../format.dart';
 import '../providers.dart';
 import '../rust/api/easy_send.dart';
-import '../send_controller.dart';
+import '../widgets/glass.dart';
+import '../widgets/tickets.dart';
 
 class SendTab extends ConsumerWidget {
   const SendTab({super.key});
@@ -19,27 +20,22 @@ class SendTab extends ConsumerWidget {
     final controller = ref.watch(appControllerProvider);
     final discovered = ref.watch(discoveredDevicesProvider).value ??
         controller.currentDevices;
-    final progress = ref.watch(sendControllerProvider);
     final shared = ref.watch(sharedFilesProvider);
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
         final devices = _merge(discovered, controller.manualDevices);
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (progress != null) _ProgressCard(progress: progress),
+        return TicketPage(
+          ticket: _SendTicket(hasDevices: devices.isNotEmpty),
+          header: [
             _SharedFilesCard(shared: shared),
-            Row(
-              children: [
-                Text('기기', style: Theme.of(context).textTheme.titleMedium),
-                const Spacer(),
-                IconButton(
-                  tooltip: '새로고침',
-                  icon: const Icon(Icons.refresh),
-                  onPressed: controller.refreshDiscovery,
-                ),
-              ],
+            ListHeader(
+              '기기',
+              action: IconButton(
+                tooltip: '새로고침',
+                icon: const Icon(Icons.refresh),
+                onPressed: controller.refreshDiscovery,
+              ),
             ),
             if (devices.isEmpty)
               const Padding(
@@ -50,15 +46,12 @@ class SendTab extends ConsumerWidget {
                   textAlign: TextAlign.center,
                 ),
               ),
+          ],
+          tickets: [
             for (final device in devices)
-              ListTile(
-                leading: Icon(device.deviceType == 'mobile'
-                    ? Icons.smartphone
-                    : Icons.computer),
-                title: Text(device.alias),
-                subtitle: Text('${device.ip}:${device.port}'),
-                trailing: const Icon(Icons.send),
-                onTap: shared.isLoading
+              _deviceTicket(
+                device,
+                shared.isLoading
                     ? null
                     : () => _pickAndSend(context, ref, device),
               ),
@@ -67,6 +60,21 @@ class SendTab extends ConsumerWidget {
       },
     );
   }
+
+  ListTicket _deviceTicket(DeviceSnapshot device, VoidCallback? onSend) =>
+      ListTicket(
+        icon: deviceIcon(device.deviceType),
+        title: device.alias,
+        subtitle: '${device.ip}:${device.port}',
+        onTap: onSend,
+        actions: [
+          IconButton(
+            tooltip: '보내기',
+            icon: const Icon(Icons.send_outlined),
+            onPressed: onSend,
+          ),
+        ],
+      );
 
   /// 탐색 목록 우선(주소가 최신), 수동 추가분은 지문이 겹치지 않을 때만.
   List<DeviceSnapshot> _merge(
@@ -132,93 +140,94 @@ class _SharedFilesCard extends ConsumerWidget {
     if (shared case AsyncData(value: [], isLoading: false)) {
       return const SizedBox.shrink();
     }
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      child: ListTile(
-        title: Text(title),
-        subtitle: subtitle == null
-            ? null
-            : Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
-        trailing: shared.isLoading
-            ? null
-            : IconButton(
-                tooltip: '공유 취소',
-                icon: const Icon(Icons.close),
-                onPressed: ref.read(sharedFilesProvider.notifier).clear,
-              ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Glass(
+        shape: const TicketBorder(radius: 22),
+        child: ListTile(
+          title: Text(title),
+          subtitle: subtitle == null
+              ? null
+              : Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+          trailing: shared.isLoading
+              ? null
+              : IconButton(
+                  tooltip: '공유 취소',
+                  icon: const Icon(Icons.close),
+                  onPressed: ref.read(sharedFilesProvider.notifier).clear,
+                ),
+        ),
       ),
     );
   }
 }
 
-class _ProgressCard extends ConsumerWidget {
-  const _ProgressCard({required this.progress});
+/// 전송 중이면 진행률을, 아니면 내 기기를 보여준다.
+class _SendTicket extends ConsumerWidget {
+  const _SendTicket({required this.hasDevices});
 
-  final SendProgress progress;
+  final bool hasDevices;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ratio = progress.totalBytes > 0
-        ? progress.sentBytes / progress.totalBytes
-        : null;
-    final (String title, Color? color) = switch (progress.phase) {
-      SendPhase.waitingApproval =>
-        ('${progress.targetAlias}의 승인 대기 중…', null),
+    final controller = ref.watch(appControllerProvider);
+    final progress = ref.watch(sendControllerProvider);
+    final alias = controller.settings.alias;
+    if (progress == null) {
+      return DeviceTicket(
+        label: '보내는 기기',
+        alias: alias,
+        deviceType: controller.deviceType,
+        status: hasDevices ? '보낼 기기를 선택하세요' : '기기를 찾는 중',
+        details: [
+          TicketDetail('포트', '${controller.port}'),
+          TicketDetail('지문', shortFingerprint(controller.fingerprint)),
+        ],
+      );
+    }
+    final colors = Theme.of(context).colorScheme;
+    final total = '파일 ${progress.fileCount}개 · '
+        '${formatBytes(progress.totalBytes)}';
+    // 전송을 시작하지 못했으면 전체 용량을 아직 모른다
+    final stoppedAt = progress.totalBytes == 0
+        ? '파일 ${progress.fileCount}개'
+        : '${progress.fileCount}개 중 ${progress.fileIndex + 1}번째 파일에서 멈춤';
+    final (String? headline, Color? color, String caption) =
+        switch (progress.phase) {
+      SendPhase.waitingApproval => (
+          '승인 대기 중',
+          null,
+          '${progress.targetAlias}에서 승인하면 시작합니다'
+        ),
       SendPhase.uploading => (
-          '${progress.targetAlias}에 전송 중 '
-              '(${progress.fileIndex + 1}/${progress.fileCount})',
-          null
+          null,
+          null,
+          '전송 중 (${progress.fileIndex + 1}/${progress.fileCount})'
         ),
-      SendPhase.done => ('전송 완료', Colors.green),
-      SendPhase.canceled => ('전송 취소됨', null),
-      SendPhase.failed => (
-          progress.message ?? '전송 실패',
-          Theme.of(context).colorScheme.error
-        ),
+      SendPhase.done => ('전송 완료', colors.primary, total),
+      SendPhase.canceled => ('전송 취소됨', null, stoppedAt),
+      SendPhase.failed => ('전송 실패', colors.error, stoppedAt),
     };
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(title,
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleSmall
-                          ?.copyWith(color: color)),
-                ),
-                if (progress.inFlight)
-                  TextButton(
-                    onPressed:
-                        ref.read(sendControllerProvider.notifier).cancel,
-                    child: const Text('취소'),
-                  )
-                else
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed:
-                        ref.read(sendControllerProvider.notifier).dismiss,
-                  ),
-              ],
-            ),
-            if (progress.phase == SendPhase.uploading) ...[
-              const SizedBox(height: 8),
-              Text(progress.currentFileName,
-                  maxLines: 1, overflow: TextOverflow.ellipsis),
-              const SizedBox(height: 8),
-              LinearProgressIndicator(value: ratio),
-              const SizedBox(height: 4),
-              Text(
-                '${formatBytes(progress.sentBytes)} / ${formatBytes(progress.totalBytes)}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-          ],
+    final uploading = progress.phase == SendPhase.uploading;
+    final sender = ref.read(sendControllerProvider.notifier);
+    return TransferTicket(
+      from: (alias: alias, deviceType: controller.deviceType),
+      to: (alias: progress.targetAlias, deviceType: progress.targetDeviceType),
+      progress: progress.ratio,
+      headline: headline,
+      headlineColor: color,
+      caption: caption,
+      fileName: uploading ? progress.currentFileName : null,
+      sizeText: uploading
+          ? '${formatBytes(progress.sentBytes)} / '
+              '${formatBytes(progress.totalBytes)}'
+          : null,
+      error: progress.message,
+      footer: Align(
+        alignment: Alignment.centerRight,
+        child: FilledButton.tonal(
+          onPressed: progress.inFlight ? sender.cancel : sender.dismiss,
+          child: Text(progress.inFlight ? '취소' : '닫기'),
         ),
       ),
     );

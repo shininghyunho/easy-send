@@ -265,6 +265,8 @@ async fn cmd_recv(args: &[String]) -> Result<()> {
             println!("저장 완료: {} (보낸 기기: {})", saved.path.display(), saved.from);
         })),
         None,
+        None,
+        None,
     )
     .await?;
 

@@ -38,7 +38,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1946882135;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2080605270;
 
 // Section: executor
 
@@ -215,6 +215,46 @@ fn wire__crate__api__easy_send__node_device_events_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok = crate::api::easy_send::node_device_events(api_sink).await?;
+                        Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__easy_send__node_receive_events_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "node_receive_events",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_sink = <StreamSink<
+                Option<crate::api::easy_send::ReceiveProgress>,
+                flutter_rust_bridge::for_generated::SseCodec,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::easy_send::node_receive_events(api_sink).await?;
                         Ok(output_ok)
                     })()
                     .await,
@@ -630,6 +670,19 @@ impl SseDecode
 
 impl SseDecode
     for StreamSink<
+        Option<crate::api::easy_send::ReceiveProgress>,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
+    }
+}
+
+impl SseDecode
+    for StreamSink<
         crate::api::easy_send::SavedFileEvent,
         flutter_rust_bridge::for_generated::SseCodec,
     >
@@ -838,6 +891,41 @@ impl SseDecode for Option<String> {
     }
 }
 
+impl SseDecode for Option<crate::api::easy_send::ReceiveProgress> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::easy_send::ReceiveProgress>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for crate::api::easy_send::ReceiveProgress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_fromAlias = <String>::sse_decode(deserializer);
+        let mut var_fromDeviceType = <String>::sse_decode(deserializer);
+        let mut var_fileIndex = <u32>::sse_decode(deserializer);
+        let mut var_fileCount = <u32>::sse_decode(deserializer);
+        let mut var_fileName = <String>::sse_decode(deserializer);
+        let mut var_receivedBytes = <i64>::sse_decode(deserializer);
+        let mut var_totalBytes = <i64>::sse_decode(deserializer);
+        return crate::api::easy_send::ReceiveProgress {
+            from_alias: var_fromAlias,
+            from_device_type: var_fromDeviceType,
+            file_index: var_fileIndex,
+            file_count: var_fileCount,
+            file_name: var_fileName,
+            received_bytes: var_receivedBytes,
+            total_bytes: var_totalBytes,
+        };
+    }
+}
+
 impl SseDecode for crate::api::easy_send::SavedFileEvent {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -970,15 +1058,18 @@ fn pde_ffi_dispatcher_primary_impl(
         5 => {
             wire__crate__api__easy_send__node_device_events_impl(port, ptr, rust_vec_len, data_len)
         }
-        6 => wire__crate__api__easy_send__node_saved_events_impl(port, ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__easy_send__node_start_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__easy_send__node_stop_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__easy_send__send_cancel_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__easy_send__send_files_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__easy_send__trust_add_impl(port, ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__easy_send__trust_contains_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__easy_send__trust_list_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__easy_send__trust_remove_impl(port, ptr, rust_vec_len, data_len),
+        6 => {
+            wire__crate__api__easy_send__node_receive_events_impl(port, ptr, rust_vec_len, data_len)
+        }
+        7 => wire__crate__api__easy_send__node_saved_events_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__easy_send__node_start_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__easy_send__node_stop_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__easy_send__send_cancel_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__easy_send__send_files_impl(port, ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__easy_send__trust_add_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__easy_send__trust_contains_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__easy_send__trust_list_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__easy_send__trust_remove_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1108,6 +1199,32 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::easy_send::NodeStatus>
     for crate::api::easy_send::NodeStatus
 {
     fn into_into_dart(self) -> crate::api::easy_send::NodeStatus {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::easy_send::ReceiveProgress {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.from_alias.into_into_dart().into_dart(),
+            self.from_device_type.into_into_dart().into_dart(),
+            self.file_index.into_into_dart().into_dart(),
+            self.file_count.into_into_dart().into_dart(),
+            self.file_name.into_into_dart().into_dart(),
+            self.received_bytes.into_into_dart().into_dart(),
+            self.total_bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::easy_send::ReceiveProgress
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::easy_send::ReceiveProgress>
+    for crate::api::easy_send::ReceiveProgress
+{
+    fn into_into_dart(self) -> crate::api::easy_send::ReceiveProgress {
         self
     }
 }
@@ -1245,6 +1362,18 @@ impl SseEncode for flutter_rust_bridge::DartOpaque {
 impl SseEncode
     for StreamSink<
         Vec<crate::api::easy_send::DeviceSnapshot>,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
+    }
+}
+
+impl SseEncode
+    for StreamSink<
+        Option<crate::api::easy_send::ReceiveProgress>,
         flutter_rust_bridge::for_generated::SseCodec,
     >
 {
@@ -1418,6 +1547,29 @@ impl SseEncode for Option<String> {
         if let Some(value) = self {
             <String>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for Option<crate::api::easy_send::ReceiveProgress> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::easy_send::ReceiveProgress>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for crate::api::easy_send::ReceiveProgress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.from_alias, serializer);
+        <String>::sse_encode(self.from_device_type, serializer);
+        <u32>::sse_encode(self.file_index, serializer);
+        <u32>::sse_encode(self.file_count, serializer);
+        <String>::sse_encode(self.file_name, serializer);
+        <i64>::sse_encode(self.received_bytes, serializer);
+        <i64>::sse_encode(self.total_bytes, serializer);
     }
 }
 

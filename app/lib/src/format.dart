@@ -7,6 +7,9 @@ String formatBytes(int bytes) {
   return '${(bytes / 1024 / 1024 / 1024).toStringAsFixed(1)} GB';
 }
 
+double transferRatio(int bytes, int totalBytes) =>
+    totalBytes > 0 ? (bytes / totalBytes).clamp(0.0, 1.0) : 0;
+
 String shortFingerprint(String fingerprint) =>
     '${fingerprint.substring(0, 12)}…';
 

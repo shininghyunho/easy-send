@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../widgets/glass.dart';
 import 'update_controller.dart';
 
 Future<void> showUpdateDialog(BuildContext context, String version) =>
@@ -18,12 +19,12 @@ class _UpdateDialog extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(updateControllerProvider);
     final started = state.busy || state.step == UpdateStep.copied;
-    return AlertDialog(
-      title: const Text('새 버전이 있습니다'),
+    return TicketDialog(
+      title: '새 버전이 있습니다',
       content: Text(_statusText(state) ??
           'v$version(으)로 업데이트할 수 있습니다. 설정과 신뢰 기기는 그대로 유지됩니다.'),
       actions: [
-        TextButton(
+        FilledButton.tonal(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(started ? '닫기' : '나중에'),
         ),
