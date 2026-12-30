@@ -7,8 +7,8 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `approval_request_of`, `current`, `failed`, `of`, `send_failure_message`, `snapshot_of`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Node`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `eq`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ApprovalEndNotice`, `Node`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`
 
 Future<NodeStatus> nodeStart({
   required NodeConfig config,
@@ -28,6 +28,9 @@ Stream<List<DeviceSnapshot>> nodeDeviceEvents() =>
 
 Stream<SavedFileEvent> nodeSavedEvents() =>
     RustLib.instance.api.crateApiEasySendNodeSavedEvents();
+
+Stream<int> nodeApprovalEndedEvents() =>
+    RustLib.instance.api.crateApiEasySendNodeApprovalEndedEvents();
 
 Stream<ReceiveProgress?> nodeReceiveEvents() =>
     RustLib.instance.api.crateApiEasySendNodeReceiveEvents();
@@ -68,12 +71,14 @@ Stream<SendEvent> sendFiles({
 Future<void> sendCancel() => RustLib.instance.api.crateApiEasySendSendCancel();
 
 class ApprovalRequest {
+  final int id;
   final String senderAlias;
   final String senderFingerprint;
   final bool isNewDevice;
   final List<FileItem> files;
 
   const ApprovalRequest({
+    required this.id,
     required this.senderAlias,
     required this.senderFingerprint,
     required this.isNewDevice,
@@ -82,6 +87,7 @@ class ApprovalRequest {
 
   @override
   int get hashCode =>
+      id.hashCode ^
       senderAlias.hashCode ^
       senderFingerprint.hashCode ^
       isNewDevice.hashCode ^
@@ -92,6 +98,7 @@ class ApprovalRequest {
       identical(this, other) ||
       other is ApprovalRequest &&
           runtimeType == other.runtimeType &&
+          id == other.id &&
           senderAlias == other.senderAlias &&
           senderFingerprint == other.senderFingerprint &&
           isNewDevice == other.isNewDevice &&

@@ -102,6 +102,10 @@ class AppController extends ChangeNotifier {
   /// 이번 실행에서 받은 파일 (최신순, 영속 없음 — R5 히스토리 비목표).
   final recentReceived = <File>[];
 
+  /// 끝난 승인 요청의 id. 승인 창은 자기 id가 오면 닫는다.
+  Stream<int> get approvalEnded => _approvalEnded.stream;
+  final _approvalEnded = StreamController<int>.broadcast();
+
   /// 받는 중이면 진행률, 아니면 null. 자주 바뀌어서 다른 상태와 따로 알린다.
   final receiving = ValueNotifier<ReceiveProgress?>(null);
 
@@ -206,6 +210,9 @@ class AppController extends ChangeNotifier {
       _devicesOut.add(list);
     });
     _savedSub = nodeSavedEvents().listen(_onSaved);
+    // 노드를 멈춰도 승인 대기 중이던 요청은 남아 있으므로 구독을 취소하지 않는다.
+    // 그 요청까지 끝나면 Rust가 스트림을 닫는다
+    nodeApprovalEndedEvents().listen(_approvalEnded.add);
     _receiveSub =
         nodeReceiveEvents().listen((progress) => receiving.value = progress);
     await _refreshTrusted();
