@@ -10,6 +10,7 @@ import 'package:easy_send_app/src/rust/frb_generated.dart';
 import 'package:easy_send_app/src/tabs/receive_tab.dart';
 import 'package:easy_send_app/src/tabs/settings_tab.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -264,7 +265,28 @@ void main() {
     }
   });
 
+  group('Windows', () {
+    setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.windows);
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('북마크 없이 고른 폴더에 저장하고, 다시 켜도 그 폴더를 쓴다', () async {
+      final picked = Directory('${base.path}/picked')..createSync();
+      FilePicker.platform = _FakeFilePicker(picked.path);
+      final first = await AppController.start(android: false);
+
+      await first.applySettings((await first.pickSaveFolder())!);
+      final second = await AppController.start(android: false);
+
+      expect(api.saveDir, picked.path);
+      expect(second.saveFolderLabel, picked.path);
+      expect(second.saveFolderUnavailable, isFalse);
+    });
+  });
+
   group('macOS', () {
+    setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.macOS);
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
     Future<AppController> start() => AppController.start(android: false);
 
     test('고른 폴더의 북마크를 보관하고, 다시 켜면 북마크로 연 경로에 저장한다', () async {

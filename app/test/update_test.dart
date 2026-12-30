@@ -266,6 +266,13 @@ void main() {
       expect(nativeCalls, isEmpty);
     });
 
+    test('Windows: 배포 파일이 없으므로 새 버전을 확인하지 않는다', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+
+      expect(await controller().checkOnOpen(), isNull);
+      expect(apiCalls, 0);
+    });
+
     test('미루면 앱을 5번째로 열 때마다 다시 제안한다', () async {
       expect(await controller().checkOnOpen(), '0.2.0');
       for (var round = 0; round < 2; round++) {
@@ -394,6 +401,15 @@ void main() {
       await tester.tap(find.text('업데이트'));
       expect(updater.runs, 1);
     });
+
+    testWidgets('Windows의 설정 탭에는 버전만 있고 업데이트 버튼이 없다', (tester) async {
+      await pumpHome(tester);
+      await tester.tap(find.text('설정'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('버전 0.1.1'), findsOneWidget);
+      expect(find.text('업데이트'), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
     testWidgets('다른 앱에 있다가 돌아오면 다시 확인한다', (tester) async {
       await pumpHome(tester);

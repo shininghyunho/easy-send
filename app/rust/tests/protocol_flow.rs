@@ -155,6 +155,30 @@ async fn approve_two_files_saves_bytes_and_records_trust() {
     assert!(trusted.contains("tx"));
 }
 
+// Windows에서 쓸 수 없는 글자가 든 이름도 저장된다. 다른 OS에서는 이름을 바꾸지 않는다
+#[tokio::test]
+async fn name_with_windows_forbidden_chars_is_saved() {
+    let rx = start_receiver(true, None).await;
+    let (sender, tx_dir) = sender_for(&rx);
+    let content = b"minutes".to_vec();
+    let path = write_file(tx_dir.path(), "source.txt", &content);
+    let files = HashMap::from([("f1".to_string(), meta_of("회의 12:30.txt", &content))]);
+
+    let session = sender.prepare_upload(files).await.unwrap();
+    sender
+        .upload_file(&session.session_id, "f1", &session.tokens["f1"], &path, content.len() as u64, None)
+        .await
+        .unwrap();
+
+    let expected = if cfg!(windows) { "회의 12_30.txt" } else { "회의 12:30.txt" };
+    let saved: Vec<_> = std::fs::read_dir(rx.save_dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(saved, [expected]);
+    assert_eq!(std::fs::read(rx.save_dir.path().join(expected)).unwrap(), content);
+}
+
 // 거절 = 403 (4.3 에러 표)
 #[tokio::test]
 async fn reject_returns_403() {
@@ -343,6 +367,7 @@ async fn progress_accumulates_over_files_then_returns_to_idle() {
 }
 
 // 쓰는 쪽을 쥐고 있는 동안 끝나지 않는 파일. 업로드를 중간에 멈춰 두는 데 쓴다
+#[cfg(unix)]
 fn stalled_file(dir: &Path, content: &'static [u8]) -> (std::path::PathBuf, std::sync::mpsc::Sender<()>) {
     let path = dir.join("stalled.bin");
     assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
@@ -353,6 +378,30 @@ fn stalled_file(dir: &Path, content: &'static [u8]) -> (std::path::PathBuf, std:
         std::io::Write::write_all(&mut file, content).unwrap();
         let _ = released.recv();
     });
+    (path, release)
+}
+
+// Windows에는 mkfifo가 없어 이름 있는 파이프를 쓴다. 이름은 PC 전체에서 겹치지 않아야 한다.
+// 테스트의 런타임이 끝날 때도 파이프가 닫히도록 별도 스레드의 런타임에서 다룬다
+#[cfg(windows)]
+fn stalled_file(dir: &Path, content: &'static [u8]) -> (std::path::PathBuf, std::sync::mpsc::Sender<()>) {
+    let unique = dir.file_name().unwrap().to_str().unwrap();
+    let path = std::path::PathBuf::from(format!(r"\\.\pipe\easy-send-{unique}"));
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (created, ready) = std::sync::mpsc::channel::<()>();
+    let name = path.clone();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let mut pipe = tokio::net::windows::named_pipe::ServerOptions::new().create(name).unwrap();
+            created.send(()).unwrap();
+            pipe.connect().await.unwrap();
+            tokio::io::AsyncWriteExt::write_all(&mut pipe, content).await.unwrap();
+            let _ = released.recv();
+            pipe.disconnect().unwrap();
+        });
+    });
+    ready.recv().unwrap();
     (path, release)
 }
 
