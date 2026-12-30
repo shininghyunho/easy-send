@@ -3,4 +3,5 @@ analyzer:
     - build/**
     - android/**
     - macos/**
+    - windows/**
 include: package:flutter_lints/flutter.yaml

@@ -6,7 +6,7 @@ use crate::core::protocol::{
 use crate::core::security::{Identity, TrustStore};
 use anyhow::Result;
 use futures_util::future::BoxFuture;
-use http_body_util::{BodyExt, Full};
+use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
@@ -19,6 +19,9 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
+
+// 거절한 업로드에서 읽고 버리는 최대 바이트
+const REJECTED_BODY_LIMIT: usize = 64 * 1024;
 
 // 승인 다이얼로그에 보여줄 요청 내용
 pub struct TransferRequest {
@@ -343,6 +346,9 @@ async fn handle_upload(
         Some((meta, session.progress.from_alias.clone()))
     });
     let Some((meta, from_alias)) = started.flatten() else {
+        // 읽지 않은 바디를 두고 닫으면 연결이 강제로 끊겨 송신자가 404를 못 받을 수 있다 (Windows 실측).
+        // 큰 파일을 끝까지 받지는 않도록 읽는 양을 제한한다
+        let _ = Limited::new(req.into_body(), REJECTED_BODY_LIMIT).collect().await;
         return status(StatusCode::NOT_FOUND);
     };
 
@@ -398,6 +404,23 @@ async fn handle_cancel(
     status(StatusCode::NOT_FOUND)
 }
 
+// Windows가 파일 이름으로 받지 않는 글자는 _로 바꾸고, 장치 이름(NUL, COM1 등)에는 _를 붙인다
+fn windows_safe_name(name: &str) -> String {
+    let replaced: String = name
+        .chars()
+        .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
+        .collect();
+    // 이름 끝의 점과 공백은 Windows가 없앤다
+    let trimmed = replaced.trim_end_matches(['.', ' ']);
+    let device = trimmed.split('.').next().unwrap_or_default().trim_end().to_uppercase();
+    let is_port = (device.starts_with("COM") || device.starts_with("LPT"))
+        && matches!(device.as_bytes()[3..], [b'1'..=b'9']);
+    if trimmed.is_empty() || is_port || ["CON", "PRN", "AUX", "NUL"].contains(&device.as_str()) {
+        return format!("_{trimmed}");
+    }
+    trimmed.to_string()
+}
+
 // 바디를 저장 폴더에 쓴다. 같은 이름이 있으면 "name (1).ext" 식 번호 부여 (덮어쓰기 금지, 4.3)
 async fn save_body(
     save_dir: &Path,
@@ -411,6 +434,7 @@ async fn save_body(
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "unnamed".to_string());
+    let name = if cfg!(windows) { windows_safe_name(&name) } else { name };
     let target = resolve_collision(save_dir, &name);
 
     let mut file = tokio::fs::File::create(&target).await?;
@@ -507,4 +531,27 @@ fn json<T: serde::Serialize>(value: &T) -> Result<Response<Full<Bytes>>> {
     Ok(Response::builder()
         .header(hyper::header::CONTENT_TYPE, "application/json")
         .body(Full::from(serde_json::to_vec(value)?))?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::windows_safe_name;
+
+    #[test]
+    fn windows_safe_name_replaces_only_unusable_names() {
+        for (name, expected) in [
+            ("보고서 (1).txt", "보고서 (1).txt"),
+            ("a<b>c:d\"e/f\\g|h?i*j.txt", "a_b_c_d_e_f_g_h_i_j.txt"),
+            ("a\tb.txt", "a_b.txt"),
+            ("끝에 점과 공백. .", "끝에 점과 공백"),
+            ("...", "_"),
+            ("NUL", "_NUL"),
+            ("con.tar.gz", "_con.tar.gz"),
+            ("COM1.txt", "_COM1.txt"),
+            ("COM10.txt", "COM10.txt"),
+            ("console.txt", "console.txt"),
+        ] {
+            assert_eq!(windows_safe_name(name), expected, "{name:?}");
+        }
+    }
 }

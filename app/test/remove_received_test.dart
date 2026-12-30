@@ -77,7 +77,8 @@ void main() {
     final controller = (await tester.runAsync(() async {
       final controller = await AppController.start();
       for (final name in names) {
-        final file = File('${dir.path}/$name')..writeAsStringSync(name);
+        final file = File('${dir.path}${Platform.pathSeparator}$name')
+          ..writeAsStringSync(name);
         api.saved.add(SavedFileEvent(path: file.path, fromAlias: 'peer'));
       }
       await pumpEventQueue();
@@ -103,6 +104,14 @@ void main() {
     await tester.tap(button);
     await tester.pump();
   }
+
+  String folderName() => dir.path.split(Platform.pathSeparator).last;
+
+  testWidgets('티켓과 받은 파일에는 전체 경로 대신 폴더 이름만 보인다', (tester) async {
+    await pumpReceived(tester, ['a.txt']);
+
+    expect(find.text(folderName()), findsNWidgets(2));
+  });
 
   testWidgets('X를 누른 항목만 목록에서 사라지고 파일은 남는다', (tester) async {
     await pumpReceived(tester, ['a.txt', 'b.txt', 'c.txt']);
@@ -140,4 +149,44 @@ void main() {
       lessThan(tester.getCenter(find.byTooltip('목록에서 지우기')).dx),
     );
   }, skip: !Platform.isMacOS);
+
+  testWidgets('Windows의 폴더 버튼은 X 버튼 왼쪽에 있다', (tester) async {
+    await pumpReceived(tester, ['a.txt']);
+
+    expect(
+      tester.getCenter(find.byTooltip('탐색기에서 표시')).dx,
+      lessThan(tester.getCenter(find.byTooltip('목록에서 지우기')).dx),
+    );
+  }, skip: !Platform.isWindows);
+
+  /// 열린 탐색기 창에서 선택된 파일의 경로. 읽은 창은 닫는다.
+  Future<String> selectedInExplorer() async {
+    final result = await Process.run('powershell', [
+      '-NoProfile',
+      '-Command',
+      r'(New-Object -ComObject Shell.Application).Windows() | ForEach-Object '
+          r'{ $selected = $_.Document.SelectedItems() | ForEach-Object { $_.Path }; '
+          r'if ($selected) { $selected; $_.Quit() } }',
+    ]);
+    return (result.stdout as String).trim();
+  }
+
+  for (final name in ['a.txt', 'a b.txt', '1,000.txt', '1,000 b.txt']) {
+    testWidgets('Windows의 폴더 버튼은 탐색기에서 $name을 선택한다', (tester) async {
+      await pumpReceived(tester, [name]);
+
+      final selected = await tester.runAsync(() async {
+        var selected = '';
+        // CI에서는 새 폴더를 처음 열 때 폴더만 열리고 선택이 빠져서, 다시 눌러 확인한다
+        for (var i = 0; i < 5 && selected.isEmpty; i++) {
+          await tester.tap(find.byTooltip('탐색기에서 표시'));
+          await Future<void>.delayed(const Duration(seconds: 4));
+          selected = await selectedInExplorer();
+        }
+        return selected;
+      });
+
+      expect(selected, endsWith('${folderName()}\\$name'));
+    }, skip: !Platform.isWindows);
+  }
 }

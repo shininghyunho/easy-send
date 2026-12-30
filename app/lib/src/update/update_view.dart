@@ -45,7 +45,7 @@ class UpdateTile extends ConsumerWidget {
       contentPadding: EdgeInsets.zero,
       title: Text('버전 ${ref.watch(appVersionProvider).value ?? ''}'),
       subtitle: status == null ? null : Text(status),
-      trailing: const _UpdateButton(),
+      trailing: canUpdate ? const _UpdateButton() : null,
     );
   }
 }
