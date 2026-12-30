@@ -367,6 +367,7 @@ async fn progress_accumulates_over_files_then_returns_to_idle() {
 }
 
 // 쓰는 쪽을 쥐고 있는 동안 끝나지 않는 파일. 업로드를 중간에 멈춰 두는 데 쓴다
+#[cfg(unix)]
 fn stalled_file(dir: &Path, content: &'static [u8]) -> (std::path::PathBuf, std::sync::mpsc::Sender<()>) {
     let path = dir.join("stalled.bin");
     assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
@@ -376,6 +377,24 @@ fn stalled_file(dir: &Path, content: &'static [u8]) -> (std::path::PathBuf, std:
         let mut file = std::fs::OpenOptions::new().write(true).open(pipe).unwrap();
         std::io::Write::write_all(&mut file, content).unwrap();
         let _ = released.recv();
+    });
+    (path, release)
+}
+
+// Windows에는 mkfifo가 없어 이름 있는 파이프를 쓴다. 이름은 PC 전체에서 겹치지 않아야 한다
+#[cfg(windows)]
+fn stalled_file(
+    dir: &Path,
+    content: &'static [u8],
+) -> (std::path::PathBuf, tokio::sync::oneshot::Sender<()>) {
+    let unique = dir.file_name().unwrap().to_str().unwrap();
+    let path = std::path::PathBuf::from(format!(r"\\.\pipe\easy-send-{unique}"));
+    let mut pipe = tokio::net::windows::named_pipe::ServerOptions::new().create(&path).unwrap();
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        pipe.connect().await.unwrap();
+        tokio::io::AsyncWriteExt::write_all(&mut pipe, content).await.unwrap();
+        let _ = released.await;
     });
     (path, release)
 }

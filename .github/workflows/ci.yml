@@ -68,6 +68,7 @@ jobs:
       - run: flutter test
       - run: cargo test --locked
         working-directory: app/rust
+        timeout-minutes: 10
       - run: flutter build windows --release
       # Windows PC에서 개발 도구 없이 실행해 볼 수 있게 올린다
       - uses: actions/upload-artifact@v7
