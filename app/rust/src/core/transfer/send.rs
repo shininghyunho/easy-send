@@ -3,6 +3,7 @@ use crate::core::protocol::{
     FileMeta, PeerInfo, PrepareUploadRequest, PrepareUploadResponse, API_PREFIX,
 };
 use crate::core::security::fingerprint_of;
+use crate::core::transfer::FILE_BUF_SIZE;
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::TryStreamExt;
 use http_body_util::combinators::BoxBody;
@@ -201,7 +202,8 @@ impl Sender {
     ) -> Result<()> {
         let file = tokio::fs::File::open(path).await?;
         let sent = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let stream = tokio_util::io::ReaderStream::new(file).map_ok(move |chunk| {
+        let reader = tokio_util::io::ReaderStream::with_capacity(file, FILE_BUF_SIZE);
+        let stream = reader.map_ok(move |chunk| {
             if let Some(cb) = &on_progress {
                 let total = sent
                     .fetch_add(chunk.len() as u64, std::sync::atomic::Ordering::Relaxed)

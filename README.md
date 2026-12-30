@@ -85,10 +85,10 @@ cd app
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 flutter run -d macos
 
-# Android APK
+# Android APK (디버그 빌드는 Rust 코드가 최적화되지 않아 전송이 느리다)
 cd app
-flutter build apk --debug
-adb install build/app/outputs/flutter-apk/app-debug.apk
+flutter build apk --release
+adb install -r build/app/outputs/flutter-apk/app-release.apk
 
 # Go CLI 피어
 cd go-cli
