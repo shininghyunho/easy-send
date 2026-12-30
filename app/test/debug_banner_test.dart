@@ -16,6 +16,10 @@ class _FakeAppController extends ChangeNotifier implements AppController {
   @override
   final settings = const AppSettings(alias: 'phone', saveDirPath: '/tmp');
   @override
+  final deviceType = 'mobile';
+  @override
+  final receiving = ValueNotifier<ReceiveProgress?>(null);
+  @override
   final port = 53319;
   @override
   final fingerprint = 'fedcba9876543210fedcba9876543210';
