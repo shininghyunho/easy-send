@@ -159,14 +159,15 @@ void main() {
     );
   }, skip: !Platform.isWindows);
 
-  /// 열린 탐색기 창에서 선택된 파일의 경로. 창이 뜰 때까지 기다리고, 읽은 창은 닫는다.
+  /// 열린 탐색기 창에서 선택된 파일의 경로. 선택될 때까지 기다리고, 읽은 창은 닫는다.
   Future<String> selectedInExplorer() async {
     for (var i = 0; i < 15; i++) {
       final result = await Process.run('powershell', [
         '-NoProfile',
         '-Command',
         r'(New-Object -ComObject Shell.Application).Windows() | ForEach-Object '
-            r'{ $_.Document.SelectedItems() | ForEach-Object { $_.Path }; $_.Quit() }',
+            r'{ $selected = $_.Document.SelectedItems() | ForEach-Object { $_.Path }; '
+            r'if ($selected) { $selected; $_.Quit() } }',
       ]);
       final selected = (result.stdout as String).trim();
       if (selected.isNotEmpty) return selected;

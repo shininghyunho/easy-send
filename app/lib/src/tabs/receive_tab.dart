@@ -14,8 +14,18 @@ final _canOpenFiles = Platform.isMacOS || Platform.isWindows;
 void _openFile(File file) =>
     Process.run(Platform.isWindows ? 'explorer' : 'open', [file.path]);
 
+// 탐색기는 따옴표가 없는 경로를 쉼표에서 자른다. Process.run은 공백이 있을 때만 따옴표를
+// 붙이므로 PowerShell로 붙인다. 파일 이름이 명령으로 실행되지 않게 환경 변수로 넘긴다
 void _showInFolder(File file) => Platform.isWindows
-    ? Process.run('explorer', ['/select,', file.path])
+    ? Process.run(
+        'powershell',
+        [
+          '-NoProfile',
+          '-Command',
+          r'''Start-Process explorer ('/select,"' + $env:EASY_SEND_FILE + '"')''',
+        ],
+        environment: {'EASY_SEND_FILE': file.path},
+      )
     : Process.run('open', ['-R', file.path]);
 
 class ReceiveTab extends ConsumerWidget {
