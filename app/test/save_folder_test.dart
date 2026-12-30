@@ -101,6 +101,8 @@ void main() {
       'pickFolder': (_) => folder,
       'saveToDownloads': (_) => 'a (1).txt',
       'saveToFolder': (_) => 'a (2).txt',
+      'startTransferService': (_) => null,
+      'stopTransferService': (_) => null,
     };
     messenger.setMockMethodCallHandler(
         native,
@@ -108,10 +110,8 @@ void main() {
             call.arguments as Map<Object?, Object?>?));
   });
 
-  tearDown(() {
-    messenger.setMockMethodCallHandler(native, null);
-    base.deleteSync(recursive: true);
-  });
+  // 서비스를 끄는 호출은 테스트가 끝난 뒤에 올 수 있어 native 대역을 남겨 둔다
+  tearDown(() => base.deleteSync(recursive: true));
 
   Never fail(String code) => throw PlatformException(code: code);
 

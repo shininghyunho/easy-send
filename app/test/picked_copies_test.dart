@@ -68,6 +68,8 @@ class _FakeAppController extends ChangeNotifier implements AppController {
   @override
   Future<bool> isTrusted(String fingerprint) async => trustsDevice;
   @override
+  void setTransferring(Object owner, bool active) {}
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

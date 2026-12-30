@@ -19,6 +19,10 @@ const _androidDownloadsPath = '/storage/emulated/0/Download';
 /// Android에서 사용자가 고른 저장 폴더. 파일 경로 대신 시스템이 준 URI로 쓴다.
 typedef AndroidFolder = ({String uri, String name});
 
+/// 전송이 끝나고 Android 서비스를 끄기까지의 여유. 받기가 끝났다는 이벤트가
+/// 파일이 저장됐다는 이벤트보다 먼저 와서, 바로 끄면 저장 폴더로 옮기는 동안 서비스가 없다.
+const transferServiceStopDelay = Duration(seconds: 1);
+
 /// 앱 전역 설정 — baseDir/settings.json 1파일로 영속.
 class AppSettings {
   const AppSettings({
@@ -109,6 +113,10 @@ class AppController extends ChangeNotifier {
   /// 받는 중이면 진행률, 아니면 null. 자주 바뀌어서 다른 상태와 따로 알린다.
   final receiving = ValueNotifier<ReceiveProgress?>(null);
 
+  // 진행 중인 받기·보내기·저장. 하나라도 있으면 Android 서비스를 켜 둔다
+  final _transfers = <Object>{};
+  Timer? _serviceStopTimer;
+
   /// 신뢰 기기 캐시 — 시작·승인·추가·해제 시 Rust에서 다시 읽는다.
   List<TrustedDeviceView> trusted = const [];
 
@@ -142,6 +150,8 @@ class AppController extends ChangeNotifier {
     final baseDir = await getApplicationSupportDirectory();
     final settings = await _loadSettings(baseDir, isAndroid);
     final controller = AppController._(baseDir, settings, isAndroid);
+    controller.receiving.addListener(() => controller.setTransferring(
+        'receive', controller.receiving.value != null));
     await controller._startServices();
     return controller;
   }
@@ -219,6 +229,30 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Android는 화면에서 벗어난 앱의 연결을 끊는다. [owner]의 전송이 진행 중인 동안
+  /// 포그라운드 서비스를 실행해 이를 막는다 (#38).
+  void setTransferring(Object owner, bool active) {
+    if (!isAndroid) return;
+    final changed = active ? _transfers.add(owner) : _transfers.remove(owner);
+    if (!changed) return;
+    if (_transfers.isEmpty) {
+      _serviceStopTimer = Timer(transferServiceStopDelay,
+          () => unawaited(_native.invokeMethod('stopTransferService')));
+    } else if (active && _transfers.length == 1) {
+      _serviceStopTimer?.cancel();
+      unawaited(_startTransferService());
+    }
+  }
+
+  Future<void> _startTransferService() async {
+    try {
+      await _native.invokeMethod('startTransferService');
+    } on PlatformException catch (e) {
+      // 화면에 있는 동안은 서비스 없이도 전송되므로 전송을 멈추지 않는다
+      debugPrint('전송 서비스를 시작하지 못함: $e');
+    }
+  }
+
   Future<bool> _onApproval(ApprovalRequest request) async {
     final approved = await approvalHandler?.call(request) ?? false;
     // 승인 시 Rust가 TOFU 기록을 남기므로 캐시를 따라간다
@@ -228,7 +262,9 @@ class AppController extends ChangeNotifier {
 
   void _onSaved(SavedFileEvent event) {
     if (isAndroid) {
-      _export(File(event.path));
+      final saved = File(event.path);
+      setTransferring(saved, true);
+      unawaited(_export(saved).whenComplete(() => setTransferring(saved, false)));
       return;
     }
     _recordReceived(File(event.path));

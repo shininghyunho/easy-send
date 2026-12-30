@@ -54,6 +54,19 @@ class MainActivity : FlutterActivity() {
                         acquireMulticastLock()
                         result.success(null)
                     }
+                    "startTransferService" -> {
+                        try {
+                            startService(transferService())
+                            result.success(null)
+                        } catch (e: IllegalStateException) {
+                            // 앱이 이미 화면에 없으면 Android가 시작을 거부할 수 있다
+                            result.error("start_failed", e.message, null)
+                        }
+                    }
+                    "stopTransferService" -> {
+                        stopService(transferService())
+                        result.success(null)
+                    }
                     "saveToDownloads" -> {
                         try {
                             result.success(saveToDownloads(call.argument<String>("path")!!))
@@ -88,6 +101,8 @@ class MainActivity : FlutterActivity() {
                 }
             }
     }
+
+    private fun transferService() = Intent(this, TransferService::class.java)
 
     private fun sharedDir() = File(cacheDir, "shared")
 
@@ -256,6 +271,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        // 화면이 없어지면 전송이 끝나도 서비스를 꺼 줄 Dart 코드가 없다
+        stopService(transferService())
         multicastLock?.release()
         multicastLock = null
         copyExecutor.shutdown()

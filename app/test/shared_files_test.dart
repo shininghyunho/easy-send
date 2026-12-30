@@ -24,6 +24,8 @@ const _device = DeviceSnapshot(
 /// 실제 AppController는 Rust 노드가 있어야 만들 수 있어 화면이 읽는 값만 채운다.
 class _FakeAppController extends ChangeNotifier implements AppController {
   @override
+  final isAndroid = false;
+  @override
   final deviceType = 'mobile';
   @override
   final receiving = ValueNotifier<ReceiveProgress?>(null);

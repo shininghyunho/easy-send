@@ -30,6 +30,8 @@ class _Paths extends PathProviderPlatform {
 
 class _FakeAppController extends ChangeNotifier implements AppController {
   @override
+  final isAndroid = false;
+  @override
   final deviceType = 'mobile';
   @override
   final receiving = ValueNotifier<ReceiveProgress?>(null);
