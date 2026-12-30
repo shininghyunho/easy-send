@@ -72,7 +72,8 @@ void main() {
     final controller = (await tester.runAsync(() async {
       final controller = await AppController.start();
       for (final name in names) {
-        final file = File('${dir.path}/$name')..writeAsStringSync(name);
+        final file = File('${dir.path}${Platform.pathSeparator}$name')
+          ..writeAsStringSync(name);
         api.saved.add(SavedFileEvent(path: file.path, fromAlias: 'peer'));
       }
       await pumpEventQueue();
@@ -144,4 +145,33 @@ void main() {
       lessThan(tester.getCenter(find.byTooltip('목록에서 지우기')).dx),
     );
   }, skip: !Platform.isWindows);
+
+  /// 열린 탐색기 창에서 선택된 파일의 경로. 창이 뜰 때까지 기다리고, 읽은 창은 닫는다.
+  Future<String> selectedInExplorer() async {
+    for (var i = 0; i < 15; i++) {
+      final result = await Process.run('powershell', [
+        '-NoProfile',
+        '-Command',
+        r'(New-Object -ComObject Shell.Application).Windows() | ForEach-Object '
+            r'{ $_.Document.SelectedItems() | ForEach-Object { $_.Path }; $_.Quit() }',
+      ]);
+      final selected = (result.stdout as String).trim();
+      if (selected.isNotEmpty) return selected;
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    return '';
+  }
+
+  for (final name in ['a.txt', 'a b.txt', '1,000.txt', '1,000 b.txt']) {
+    testWidgets('Windows의 폴더 버튼은 탐색기에서 $name을 선택한다', (tester) async {
+      await pumpReceived(tester, [name]);
+
+      final selected = await tester.runAsync(() async {
+        await tester.tap(find.byTooltip('탐색기에서 표시'));
+        return selectedInExplorer();
+      });
+
+      expect(selected, endsWith('${dir.uri.pathSegments[dir.uri.pathSegments.length - 2]}\\$name'));
+    }, skip: !Platform.isWindows);
+  }
 }
