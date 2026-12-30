@@ -159,21 +159,16 @@ void main() {
     );
   }, skip: !Platform.isWindows);
 
-  /// 열린 탐색기 창에서 선택된 파일의 경로. 선택될 때까지 기다리고, 읽은 창은 닫는다.
+  /// 열린 탐색기 창에서 선택된 파일의 경로. 읽은 창은 닫는다.
   Future<String> selectedInExplorer() async {
-    for (var i = 0; i < 15; i++) {
-      final result = await Process.run('powershell', [
-        '-NoProfile',
-        '-Command',
-        r'(New-Object -ComObject Shell.Application).Windows() | ForEach-Object '
-            r'{ $selected = $_.Document.SelectedItems() | ForEach-Object { $_.Path }; '
-            r'if ($selected) { $selected; $_.Quit() } }',
-      ]);
-      final selected = (result.stdout as String).trim();
-      if (selected.isNotEmpty) return selected;
-      await Future<void>.delayed(const Duration(seconds: 1));
-    }
-    return '';
+    final result = await Process.run('powershell', [
+      '-NoProfile',
+      '-Command',
+      r'(New-Object -ComObject Shell.Application).Windows() | ForEach-Object '
+          r'{ $selected = $_.Document.SelectedItems() | ForEach-Object { $_.Path }; '
+          r'if ($selected) { $selected; $_.Quit() } }',
+    ]);
+    return (result.stdout as String).trim();
   }
 
   for (final name in ['a.txt', 'a b.txt', '1,000.txt', '1,000 b.txt']) {
@@ -181,8 +176,14 @@ void main() {
       await pumpReceived(tester, [name]);
 
       final selected = await tester.runAsync(() async {
-        await tester.tap(find.byTooltip('탐색기에서 표시'));
-        return selectedInExplorer();
+        var selected = '';
+        // CI에서는 새 폴더를 처음 열 때 폴더만 열리고 선택이 빠져서, 다시 눌러 확인한다
+        for (var i = 0; i < 5 && selected.isEmpty; i++) {
+          await tester.tap(find.byTooltip('탐색기에서 표시'));
+          await Future<void>.delayed(const Duration(seconds: 4));
+          selected = await selectedInExplorer();
+        }
+        return selected;
       });
 
       expect(selected, endsWith('${folderName()}\\$name'));
