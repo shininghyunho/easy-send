@@ -3,7 +3,7 @@ use crate::core::protocol::{
     FileMeta, PeerInfo, PrepareUploadRequest, PrepareUploadResponse, API_PREFIX, APPROVAL_TIMEOUT,
     SERVICE_PORT,
 };
-use crate::core::security::{Identity, TrustStore};
+use crate::core::security::{fingerprint_of, Identity, TrustStore};
 use crate::core::transfer::FILE_BUF_SIZE;
 use anyhow::Result;
 use futures_util::future::BoxFuture;
@@ -206,8 +206,14 @@ impl Receiver {
                     let Ok(tls) = acceptor.accept(tcp).await else {
                         return;
                     };
-                    let service =
-                        service_fn(move |req| route(shared.clone(), req));
+                    let cert_fingerprint = tls
+                        .get_ref()
+                        .1
+                        .peer_certificates()
+                        .map(|certs| fingerprint_of(&certs[0]));
+                    let service = service_fn(move |req| {
+                        route(shared.clone(), cert_fingerprint.clone(), req)
+                    });
                     let _ = hyper::server::conn::http1::Builder::new()
                         .serve_connection(TokioIo::new(tls), service)
                         .await;
@@ -228,14 +234,19 @@ impl Receiver {
     }
 }
 
-async fn route(shared: Arc<Shared>, req: Request<Incoming>) -> Result<Response<Full<Bytes>>> {
+// cert_fingerprint = 보내는 쪽이 TLS에서 제시한 인증서의 지문. 이전 버전은 제시하지 않아 None이다
+async fn route(
+    shared: Arc<Shared>,
+    cert_fingerprint: Option<String>,
+    req: Request<Incoming>,
+) -> Result<Response<Full<Bytes>>> {
     let path = req.uri().path().to_string();
     if req.method() != Method::POST {
         return status(StatusCode::NOT_FOUND);
     }
     let result = match path.strip_prefix(API_PREFIX) {
         Some("/info") => handle_info(shared, req).await,
-        Some("/prepare-upload") => handle_prepare(shared, req).await,
+        Some("/prepare-upload") => handle_prepare(shared, cert_fingerprint, req).await,
         Some("/upload") => handle_upload(shared, req).await,
         Some("/cancel") => handle_cancel(shared, req).await,
         _ => status(StatusCode::NOT_FOUND),
@@ -256,6 +267,7 @@ async fn handle_info(shared: Arc<Shared>, req: Request<Incoming>) -> Result<Resp
 
 async fn handle_prepare(
     shared: Arc<Shared>,
+    cert_fingerprint: Option<String>,
     req: Request<Incoming>,
 ) -> Result<Response<Full<Bytes>>> {
     let body = req.into_body().collect().await?.to_bytes();
@@ -264,6 +276,11 @@ async fn handle_prepare(
     };
     if prepare.files.is_empty() {
         return status(StatusCode::BAD_REQUEST);
+    }
+    // 바디의 지문은 누구나 적을 수 있으므로 인증서로 확인된 지문만 신뢰 목록에 쓴다 (4.4)
+    let verified = cert_fingerprint.is_some();
+    if verified && cert_fingerprint.as_ref() != Some(&prepare.info.fingerprint) {
+        return status(StatusCode::FORBIDDEN);
     }
 
     {
@@ -278,12 +295,13 @@ async fn handle_prepare(
     let request = TransferRequest {
         sender: prepare.info.clone(),
         files: prepare.files.clone(),
-        is_new_device: shared
-            .trust
-            .lock()
-            .unwrap()
-            .contains(&prepare.info.fingerprint)
-            == false,
+        is_new_device: verified == false
+            || shared
+                .trust
+                .lock()
+                .unwrap()
+                .contains(&prepare.info.fingerprint)
+                == false,
     };
     let approved =
         tokio::time::timeout(shared.approval_timeout, (shared.on_approval)(request)).await;
@@ -293,11 +311,13 @@ async fn handle_prepare(
         Ok(true) => {}
     }
 
-    let _ = shared
-        .trust
-        .lock()
-        .unwrap()
-        .add(&prepare.info.fingerprint, &prepare.info.alias);
+    if verified {
+        let _ = shared
+            .trust
+            .lock()
+            .unwrap()
+            .add(&prepare.info.fingerprint, &prepare.info.alias);
+    }
 
     let session = Session {
         id: random_hex16(),

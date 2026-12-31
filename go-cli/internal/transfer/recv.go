@@ -80,6 +80,8 @@ func (r *Receiver) Start() error {
 
 	server := &http.Server{Handler: mux, TLSConfig: &tls.Config{
 		Certificates: []tls.Certificate{r.identity.Certificate},
+		// 인증서를 제시하지 않는 이전 버전도 연결은 받는다. 지문 비교는 handlePrepare가 한다
+		ClientAuth: tls.RequestClientCert,
 	}}
 	go server.Serve(tls.NewListener(ln, server.TLSConfig))
 	return nil
@@ -103,6 +105,14 @@ func (r *Receiver) handlePrepare(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
+	// 바디의 지문은 누구나 적을 수 있으므로 인증서로 확인된 지문만 신뢰 목록에 쓴다 (4.4)
+	verified := len(req.TLS.PeerCertificates) > 0
+	if verified && security.FingerprintOf(req.TLS.PeerCertificates[0].Raw) != prepare.Info.Fingerprint {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	isNewDevice := verified == false || r.trust.Contains(prepare.Info.Fingerprint) == false
+
 	r.mu.Lock()
 	if r.state != stateIdle {
 		r.mu.Unlock()
@@ -113,7 +123,7 @@ func (r *Receiver) handlePrepare(w http.ResponseWriter, req *http.Request) {
 	r.mu.Unlock()
 
 	approved := make(chan bool, 1)
-	go func() { approved <- r.onApproval(prepare, r.trust.Contains(prepare.Info.Fingerprint) == false) }()
+	go func() { approved <- r.onApproval(prepare, isNewDevice) }()
 
 	select {
 	case ok := <-approved:
@@ -129,7 +139,7 @@ func (r *Receiver) handlePrepare(w http.ResponseWriter, req *http.Request) {
 	}
 
 	// TrustedAt은 최초 승인 시각이므로 이미 아는 기기는 덮어쓰지 않는다 (4.4)
-	if r.trust.Contains(prepare.Info.Fingerprint) == false {
+	if verified && isNewDevice {
 		r.trust.Add(prepare.Info.Fingerprint, prepare.Info.Alias)
 	}
 

@@ -91,22 +91,25 @@ async fn start_receiver(approve: bool, approval_timeout: Option<Duration>) -> Te
 }
 
 fn sender_for(rx: &TestReceiver) -> (Sender, TempDir) {
+    let (identity, config_dir) = new_identity();
+    (sender_claiming(rx, &identity, &identity.fingerprint), config_dir)
+}
+
+fn new_identity() -> (Identity, TempDir) {
     let config_dir = TempDir::new().unwrap();
-    let identity = Identity::load_or_create(config_dir.path()).unwrap();
+    (Identity::load_or_create(config_dir.path()).unwrap(), config_dir)
+}
+
+// identity의 인증서를 제시하면서 claimed를 자기 지문이라고 말한다
+fn sender_claiming(rx: &TestReceiver, identity: &Identity, claimed: &str) -> Sender {
     let self_info = PeerInfo {
         alias: "tx".to_string(),
         device_type: "desktop".to_string(),
-        fingerprint: identity.fingerprint,
+        fingerprint: claimed.to_string(),
         port: 53318,
     };
-    (
-        Sender::new(
-            &format!("127.0.0.1:{}", rx.receiver.port()),
-            &rx.fingerprint,
-            self_info,
-        ),
-        config_dir,
-    )
+    let addr = format!("127.0.0.1:{}", rx.receiver.port());
+    Sender::new(&addr, &rx.fingerprint, identity, self_info).unwrap()
 }
 
 fn write_file(dir: &Path, name: &str, content: &[u8]) -> std::path::PathBuf {
@@ -390,14 +393,16 @@ async fn invalid_token_and_cancelled_session_return_404() {
 async fn fingerprint_mismatch_aborts_connection() {
     let rx = start_receiver(true, None).await;
     let other = TempDir::new().unwrap();
-    let wrong_fp = Identity::load_or_create(other.path()).unwrap().fingerprint;
+    let identity = Identity::load_or_create(other.path()).unwrap();
+    let wrong_fp = identity.fingerprint.clone();
     let self_info = PeerInfo {
         alias: "tx".to_string(),
         device_type: "desktop".to_string(),
         fingerprint: wrong_fp.clone(),
         port: 53318,
     };
-    let sender = Sender::new(&format!("127.0.0.1:{}", rx.receiver.port()), &wrong_fp, self_info);
+    let addr = format!("127.0.0.1:{}", rx.receiver.port());
+    let sender = Sender::new(&addr, &wrong_fp, &identity, self_info).unwrap();
     let result = sender
         .prepare_upload(HashMap::from([("f1".to_string(), meta_of("x", b"x"))]))
         .await;
@@ -545,4 +550,171 @@ async fn expiry_of_old_session_keeps_new_session() {
         .upload_file(&new.session_id, "f1", &new.tokens["f1"], &path, 1, None)
         .await
         .unwrap();
+}
+
+// 신뢰 목록에 trusted를 넣고 모든 요청을 승인하는 받는 쪽.
+// 승인 창이 뜰 때마다 전달된 is_new_device를 기록한다
+async fn start_receiver_trusting(trusted: &str) -> (TestReceiver, Arc<Mutex<Vec<bool>>>) {
+    let (identity, config_dir) = new_identity();
+    let save_dir = TempDir::new().unwrap();
+    let mut trust = TrustStore::open(config_dir.path()).unwrap();
+    trust.add(trusted, "known").unwrap();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let asked_log = asked.clone();
+    let self_info = PeerInfo {
+        alias: "rx".to_string(),
+        device_type: "desktop".to_string(),
+        fingerprint: identity.fingerprint.clone(),
+        port: 0,
+    };
+    let receiver = Receiver::start(
+        &identity,
+        Arc::new(Mutex::new(trust)),
+        save_dir.path(),
+        self_info,
+        Arc::new(move |req| {
+            asked_log.lock().unwrap().push(req.is_new_device);
+            Box::pin(async { true })
+        }),
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let rx = TestReceiver {
+        receiver,
+        fingerprint: identity.fingerprint,
+        save_dir,
+        config_dir,
+        progress: Default::default(),
+    };
+    (rx, asked)
+}
+
+fn trusts(rx: &TestReceiver, fingerprint: &str) -> bool {
+    TrustStore::open(rx.config_dir.path()).unwrap().contains(fingerprint)
+}
+
+fn one_file() -> HashMap<String, FileMeta> {
+    HashMap::from([("f1".to_string(), meta_of("x", b"x"))])
+}
+
+// 인증서를 제시하지 않는 이전 버전의 보내는 쪽. 응답의 첫 줄을 돌려준다
+async fn prepare_without_certificate(rx: &TestReceiver, claimed: &str) -> String {
+    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+    use rustls::{DigitallySignedStruct, Error, SignatureScheme};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[derive(Debug)]
+    struct AcceptAnyServer;
+    impl ServerCertVerifier for AcceptAnyServer {
+        fn verify_server_cert(
+            &self,
+            _: &CertificateDer<'_>,
+            _: &[CertificateDer<'_>],
+            _: &ServerName<'_>,
+            _: &[u8],
+            _: UnixTime,
+        ) -> Result<ServerCertVerified, Error> {
+            Ok(ServerCertVerified::assertion())
+        }
+        fn verify_tls12_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+        fn verify_tls13_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            rustls::crypto::ring::default_provider()
+                .signature_verification_algorithms
+                .supported_schemes()
+        }
+    }
+
+    let config = rustls::ClientConfig::builder()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AcceptAnyServer))
+        .with_no_client_auth();
+    let tcp = tokio::net::TcpStream::connect(("127.0.0.1", rx.receiver.port())).await.unwrap();
+    let mut tls = tokio_rustls::TlsConnector::from(Arc::new(config))
+        .connect("localhost".try_into().unwrap(), tcp)
+        .await
+        .unwrap();
+    let body = serde_json::json!({
+        "info": { "alias": "tx", "deviceType": "desktop", "fingerprint": claimed, "port": 53318 },
+        "files": { "f1": { "name": "x", "size": 1, "mime": "text/plain" } },
+    })
+    .to_string();
+    let request = format!(
+        "POST /api/v1/prepare-upload HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    tls.write_all(request.as_bytes()).await.unwrap();
+    let mut response = Vec::new();
+    let _ = tls.read_to_end(&mut response).await;
+    String::from_utf8(response).unwrap().lines().next().unwrap().to_string()
+}
+
+// 인증서로 확인된 지문은 신뢰 목록에 따라 아는 기기와 새 기기로 나뉜다 (4.4)
+#[tokio::test]
+async fn verified_fingerprint_is_looked_up_in_trust_list() {
+    let (known, _d1) = new_identity();
+    let (unknown, _d2) = new_identity();
+    for (identity, is_new_device) in [(&known, false), (&unknown, true)] {
+        let (rx, asked) = start_receiver_trusting(&known.fingerprint).await;
+        let sender = sender_claiming(&rx, identity, &identity.fingerprint);
+
+        sender.prepare_upload(one_file()).await.unwrap();
+
+        assert_eq!(*asked.lock().unwrap(), [is_new_device]);
+        assert!(trusts(&rx, &identity.fingerprint));
+    }
+}
+
+// 다른 기기의 지문을 자기 것이라고 말하면 승인 창을 띄우지 않고 거절한다
+#[tokio::test]
+async fn fingerprint_of_another_device_is_rejected() {
+    let (known, _d1) = new_identity();
+    let (impostor, _d2) = new_identity();
+    let (rx, asked) = start_receiver_trusting(&known.fingerprint).await;
+
+    let err = sender_claiming(&rx, &impostor, &known.fingerprint)
+        .prepare_upload(one_file())
+        .await
+        .unwrap_err();
+
+    assert!(err.to_string().contains("거절"), "{err:#}");
+    assert!(asked.lock().unwrap().is_empty());
+    // 거절한 뒤에도 진짜 기기의 요청은 받는다
+    let genuine = sender_claiming(&rx, &known, &known.fingerprint);
+    assert!(genuine.prepare_upload(one_file()).await.is_ok());
+}
+
+// 인증서가 없는 이전 버전은 받아 주되, 신뢰된 지문을 말해도 새 기기이고 신뢰 목록에 넣지 않는다
+#[tokio::test]
+async fn sender_without_certificate_is_always_new_device() {
+    let (known, _d1) = new_identity();
+    let (unknown, _d2) = new_identity();
+    for claimed in [&known.fingerprint, &unknown.fingerprint] {
+        let (rx, asked) = start_receiver_trusting(&known.fingerprint).await;
+
+        let status = prepare_without_certificate(&rx, claimed).await;
+
+        assert_eq!(status, "HTTP/1.1 200 OK");
+        assert_eq!(*asked.lock().unwrap(), [true]);
+        assert!(trusts(&rx, &unknown.fingerprint) == false);
+    }
 }

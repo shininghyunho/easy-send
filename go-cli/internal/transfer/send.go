@@ -35,8 +35,10 @@ func (e *StatusError) Error() string {
 
 // clientFor — 상대가 제시한 인증서 지문이 광고된 fingerprint와 다르면 즉시 연결 종료 (4.4 검증 1단계).
 // expected가 빈 값이면 지문을 캡처만 한다 (IP 직접 입력 /info 교환용 — 자기일치 검증은 호출부에서).
-func clientFor(expected string, captured *string) *http.Client {
+// certs는 상대가 요청할 때 제시할 자기 인증서다.
+func clientFor(expected string, captured *string, certs []tls.Certificate) *http.Client {
 	return &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{
+		Certificates:       certs,
 		InsecureSkipVerify: true, // 자체서명 전제 — 신뢰는 CA가 아니라 아래 지문 비교로 확립한다
 		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 			fp := security.FingerprintOf(rawCerts[0])
@@ -54,7 +56,7 @@ func clientFor(expected string, captured *string) *http.Client {
 // ExchangeInfo — IP 직접 입력 폴백 (4.2). 응답 fingerprint가 TLS 인증서 지문과 일치해야 신뢰한다.
 func ExchangeInfo(addr string, self protocol.DeviceInfo) (protocol.DeviceInfo, error) {
 	var tlsFingerprint string
-	client := clientFor("", &tlsFingerprint)
+	client := clientFor("", &tlsFingerprint, nil)
 	body, _ := json.Marshal(self)
 	resp, err := client.Post("https://"+addr+protocol.APIPrefix+"/info", "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -80,8 +82,9 @@ type Sender struct {
 	self   protocol.DeviceInfo
 }
 
-func NewSender(addr, expectedFingerprint string, self protocol.DeviceInfo) *Sender {
-	return &Sender{addr: addr, client: clientFor(expectedFingerprint, nil), self: self}
+func NewSender(addr, expectedFingerprint string, identity *security.Identity, self protocol.DeviceInfo) *Sender {
+	client := clientFor(expectedFingerprint, nil, []tls.Certificate{identity.Certificate})
+	return &Sender{addr: addr, client: client, self: self}
 }
 
 func (s *Sender) url(path string, query url.Values) string {
