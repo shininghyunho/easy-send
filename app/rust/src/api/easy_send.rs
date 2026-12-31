@@ -122,6 +122,7 @@ impl SendEvent {
 }
 
 struct Node {
+    identity: Identity,
     self_info: PeerInfo,
     trust: Arc<Mutex<TrustStore>>,
     receiver: Receiver,
@@ -271,6 +272,7 @@ pub async fn node_start(
         fingerprint: identity.fingerprint.clone(),
     };
     *NODE.lock().unwrap() = Some(Arc::new(Node {
+        identity,
         self_info,
         trust,
         receiver,
@@ -467,10 +469,15 @@ pub async fn send_files(target: SendTarget, paths: Vec<String>, sink: StreamSink
     let job_sink = sink.clone();
     let job_addr = addr.clone();
     let job_fingerprint = target.fingerprint.clone();
-    let self_info = node.self_info.clone();
+    let job_node = node.clone();
 
     let job = tokio::spawn(async move {
-        let sender = Sender::new(&job_addr, &job_fingerprint, self_info);
+        let sender = Sender::new(
+            &job_addr,
+            &job_fingerprint,
+            &job_node.identity,
+            job_node.self_info.clone(),
+        )?;
         let _ = job_sink.add(SendEvent::of(SendPhase::WaitingApproval));
         let session = sender.prepare_upload(metas).await?;
         *job_slot.lock().unwrap() = Some(session.session_id.clone());
@@ -539,9 +546,11 @@ pub async fn send_files(target: SendTarget, paths: Vec<String>, sink: StreamSink
             // 중단 시 수신 측 세션도 정리한다 (4.3 cancel)
             let session = session_slot.lock().unwrap().clone();
             if let Some(session_id) = session {
-                Sender::new(&addr, &target.fingerprint, node.self_info.clone())
-                    .cancel(&session_id)
-                    .await;
+                let sender =
+                    Sender::new(&addr, &target.fingerprint, &node.identity, node.self_info.clone());
+                if let Ok(sender) = sender {
+                    sender.cancel(&session_id).await;
+                }
             }
             let _ = sink.add(SendEvent::of(SendPhase::Canceled));
         }

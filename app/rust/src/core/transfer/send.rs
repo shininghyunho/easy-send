@@ -2,7 +2,7 @@
 use crate::core::protocol::{
     FileMeta, PeerInfo, PrepareUploadRequest, PrepareUploadResponse, API_PREFIX,
 };
-use crate::core::security::fingerprint_of;
+use crate::core::security::{fingerprint_of, Identity};
 use crate::core::transfer::FILE_BUF_SIZE;
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::TryStreamExt;
@@ -99,7 +99,11 @@ impl ServerCertVerifier for FingerprintVerifier {
 
 type HttpsClient = Client<hyper_rustls::HttpsConnector<HttpConnector>, BoxBody<Bytes, std::io::Error>>;
 
-fn client_for(expected: Option<String>) -> (HttpsClient, Arc<FingerprintVerifier>) {
+// identity가 있으면 상대가 요청할 때 자기 인증서를 제시한다
+fn client_for(
+    expected: Option<String>,
+    identity: Option<&Identity>,
+) -> Result<(HttpsClient, Arc<FingerprintVerifier>)> {
     let verifier = Arc::new(FingerprintVerifier {
         expected,
         captured: Mutex::new(None),
@@ -107,14 +111,20 @@ fn client_for(expected: Option<String>) -> (HttpsClient, Arc<FingerprintVerifier
     });
     let tls = rustls::ClientConfig::builder()
         .dangerous()
-        .with_custom_certificate_verifier(verifier.clone())
-        .with_no_client_auth();
+        .with_custom_certificate_verifier(verifier.clone());
+    let tls = match identity {
+        Some(identity) => {
+            let (cert_chain, key) = identity.cert_and_key()?;
+            tls.with_client_auth_cert(cert_chain, key)?
+        }
+        None => tls.with_no_client_auth(),
+    };
     let connector = hyper_rustls::HttpsConnectorBuilder::new()
         .with_tls_config(tls)
         .https_only()
         .enable_http1()
         .build();
-    (Client::builder(TokioExecutor::new()).build(connector), verifier)
+    Ok((Client::builder(TokioExecutor::new()).build(connector), verifier))
 }
 
 fn empty_body() -> BoxBody<Bytes, std::io::Error> {
@@ -128,7 +138,7 @@ fn json_body<T: serde::Serialize>(value: &T) -> Result<BoxBody<Bytes, std::io::E
 
 // IP 직접 입력 폴백 (4.2). 응답 fingerprint가 TLS 인증서 지문과 일치해야 신뢰한다.
 pub async fn exchange_info(addr: &str, self_info: &PeerInfo) -> Result<PeerInfo> {
-    let (client, verifier) = client_for(None);
+    let (client, verifier) = client_for(None, None)?;
     let req = Request::builder()
         .method(Method::POST)
         .uri(format!("https://{addr}{API_PREFIX}/info"))
@@ -157,13 +167,18 @@ pub struct Sender {
 }
 
 impl Sender {
-    pub fn new(addr: &str, expected_fingerprint: &str, self_info: PeerInfo) -> Sender {
-        let (client, _) = client_for(Some(expected_fingerprint.to_string()));
-        Sender {
+    pub fn new(
+        addr: &str,
+        expected_fingerprint: &str,
+        identity: &Identity,
+        self_info: PeerInfo,
+    ) -> Result<Sender> {
+        let (client, _) = client_for(Some(expected_fingerprint.to_string()), Some(identity))?;
+        Ok(Sender {
             addr: addr.to_string(),
             client,
             self_info,
-        }
+        })
     }
 
     fn url(&self, path: &str, query: &str) -> String {
