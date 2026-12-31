@@ -103,4 +103,5 @@ open /Applications/easy_send_app.app
 
 - [자세한 안내](docs/01_자세한_안내.md) — 화면 설명, 문제 해결
 - [개발 문서](docs/02_개발_문서.md) — 동작 방식, 구조, 빌드
+- [성능 측정](docs/04_성능_측정.md) — 전송 속도를 잰 방법과 결과
 - [설계 기록](docs/adr/README.md)
