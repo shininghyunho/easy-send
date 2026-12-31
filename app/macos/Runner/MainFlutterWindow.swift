@@ -24,6 +24,9 @@ class MainFlutterWindow: NSWindow {
           result(bookmark.base64EncodedString())
         case "openFolderBookmark":
           result(try self?.openFolder(bookmark: args["bookmark"]!))
+        case "showWindow":
+          self?.show()
+          result(nil)
         default:
           result(FlutterMethodNotImplemented)
         }
@@ -33,6 +36,15 @@ class MainFlutterWindow: NSWindow {
     }
 
     super.awakeFromNib()
+  }
+
+  // 사용자가 다른 앱에 입력 중일 수 있어, 키보드 입력은 가져오지 않고 창만 앞으로 꺼낸다.
+  private func show() {
+    NSApp.unhideWithoutActivation()
+    if isMiniaturized { deminiaturize(nil) }
+    orderFrontRegardless()
+    // 창이 다른 데스크탑에 있으면 앞으로 꺼내도 보이지 않으므로 Dock 아이콘으로도 알린다
+    NSApp.requestUserAttention(.informationalRequest)
   }
 
   // 샌드박스 앱은 다시 켜면 고른 폴더의 권한을 잃는다. 보관해 둔 북마크로 권한을 되찾는다.
