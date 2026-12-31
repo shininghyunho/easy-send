@@ -43,7 +43,7 @@ ditto -x -k /tmp/easy-send.zip /Applications &&
 open /Applications/easy_send_app.app
 ```
 
-이미 설치돼 있으면 기존 앱을 지우고 v0.3.1으로 교체한다. 실행 중이라면 먼저 앱을 종료한다.
+이미 설치돼 있으면 기존 앱을 지우고 v0.3.1로 교체한다. 실행 중이라면 먼저 앱을 종료한다.
 
 ### 첫 실행
 
