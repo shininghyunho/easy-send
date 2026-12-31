@@ -414,6 +414,7 @@ class ListTicket extends StatelessWidget {
     required this.subtitle,
     this.onTap,
     required this.actions,
+    this.highlighted = false,
   });
 
   final IconData icon;
@@ -421,6 +422,9 @@ class ListTicket extends StatelessWidget {
   final String subtitle;
   final VoidCallback? onTap;
   final List<Widget> actions;
+
+  /// 끌고 있는 파일이 위에 있을 때 색을 입힌다.
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
@@ -433,6 +437,8 @@ class ListTicket extends StatelessWidget {
         position: -stubWidth,
         dashed: true,
       ),
+      color:
+          highlighted ? Theme.of(context).colorScheme.primaryContainer : null,
       child: Row(
         children: [
           Expanded(
@@ -506,7 +512,7 @@ class TicketPage extends StatelessWidget {
 
   /// 목록 위에 놓는 안내와 제목.
   final List<Widget> header;
-  final List<ListTicket> tickets;
+  final List<Widget> tickets;
 
   @override
   Widget build(BuildContext context) {

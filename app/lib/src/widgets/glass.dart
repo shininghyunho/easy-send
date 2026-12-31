@@ -119,6 +119,7 @@ class Glass extends StatelessWidget {
     this.blur = false,
     this.clear = false,
     this.padding = EdgeInsets.zero,
+    this.color,
     required this.child,
   });
 
@@ -128,6 +129,9 @@ class Glass extends StatelessWidget {
   /// 뒤의 내용이 더 잘 비치게 할지 여부.
   final bool clear;
   final EdgeInsets padding;
+
+  /// 없으면 반투명한 흰색이다.
+  final Color? color;
   final Widget child;
 
   @override
@@ -135,7 +139,7 @@ class Glass extends StatelessWidget {
     final glass = DecoratedBox(
       decoration: ShapeDecoration(
         shape: shape,
-        color: Colors.white.withValues(alpha: clear ? .14 : .62),
+        color: color ?? Colors.white.withValues(alpha: clear ? .14 : .62),
         shadows: [
           BoxShadow(
             color: const Color(0x1F145A42),
