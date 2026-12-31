@@ -964,6 +964,7 @@ impl SseDecode for crate::api::easy_send::ReceiveProgress {
         let mut var_fileName = <String>::sse_decode(deserializer);
         let mut var_receivedBytes = <i64>::sse_decode(deserializer);
         let mut var_totalBytes = <i64>::sse_decode(deserializer);
+        let mut var_done = <bool>::sse_decode(deserializer);
         return crate::api::easy_send::ReceiveProgress {
             from_alias: var_fromAlias,
             from_device_type: var_fromDeviceType,
@@ -972,6 +973,7 @@ impl SseDecode for crate::api::easy_send::ReceiveProgress {
             file_name: var_fileName,
             received_bytes: var_receivedBytes,
             total_bytes: var_totalBytes,
+            done: var_done,
         };
     }
 }
@@ -1270,6 +1272,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::easy_send::ReceiveProgress {
             self.file_name.into_into_dart().into_dart(),
             self.received_bytes.into_into_dart().into_dart(),
             self.total_bytes.into_into_dart().into_dart(),
+            self.done.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -1635,6 +1638,7 @@ impl SseEncode for crate::api::easy_send::ReceiveProgress {
         <String>::sse_encode(self.file_name, serializer);
         <i64>::sse_encode(self.received_bytes, serializer);
         <i64>::sse_encode(self.total_bytes, serializer);
+        <bool>::sse_encode(self.done, serializer);
     }
 }
 

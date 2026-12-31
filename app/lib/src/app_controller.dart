@@ -110,8 +110,9 @@ class AppController extends ChangeNotifier {
   Stream<int> get approvalEnded => _approvalEnded.stream;
   final _approvalEnded = StreamController<int>.broadcast();
 
-  /// 받는 중이면 진행률, 아니면 null. 자주 바뀌어서 다른 상태와 따로 알린다.
+  /// 받는 중이거나 방금 다 받았으면 진행률, 아니면 null. 자주 바뀌어서 다른 상태와 따로 알린다.
   final receiving = ValueNotifier<ReceiveProgress?>(null);
+  Timer? _receiveDismissTimer;
 
   // 진행 중인 받기·보내기·저장. 하나라도 있으면 Android 서비스를 켜 둔다
   final _transfers = <Object>{};
@@ -151,7 +152,7 @@ class AppController extends ChangeNotifier {
     final settings = await _loadSettings(baseDir, isAndroid);
     final controller = AppController._(baseDir, settings, isAndroid);
     controller.receiving.addListener(() => controller.setTransferring(
-        'receive', controller.receiving.value != null));
+        'receive', controller.receiving.value?.done == false));
     await controller._startServices();
     return controller;
   }
@@ -223,8 +224,7 @@ class AppController extends ChangeNotifier {
     // 노드를 멈춰도 승인 대기 중이던 요청은 남아 있으므로 구독을 취소하지 않는다.
     // 그 요청까지 끝나면 Rust가 스트림을 닫는다
     nodeApprovalEndedEvents().listen(_approvalEnded.add);
-    _receiveSub =
-        nodeReceiveEvents().listen((progress) => receiving.value = progress);
+    _receiveSub = nodeReceiveEvents().listen(_onReceive);
     await _refreshTrusted();
     notifyListeners();
   }
@@ -262,6 +262,15 @@ class AppController extends ChangeNotifier {
     // 승인 시 Rust가 TOFU 기록을 남기므로 캐시를 따라간다
     if (approved) unawaited(_refreshTrusted());
     return approved;
+  }
+
+  void _onReceive(ReceiveProgress? progress) {
+    _receiveDismissTimer?.cancel();
+    receiving.value = progress;
+    if (progress?.done == true) {
+      _receiveDismissTimer =
+          Timer(const Duration(seconds: 5), () => receiving.value = null);
+    }
   }
 
   void _onSaved(SavedFileEvent event) {
@@ -344,6 +353,7 @@ class AppController extends ChangeNotifier {
     _deviceSub = null;
     _savedSub = null;
     _receiveSub = null;
+    _receiveDismissTimer?.cancel();
     receiving.value = null;
     await nodeStop();
   }

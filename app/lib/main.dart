@@ -93,9 +93,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   /// 받기 시작할 때 한 번만 옮긴다. 받는 중에 사용자가 고른 탭은 그대로 둔다.
   void _onReceiving() {
-    final isReceiving = _receiving.value != null;
-    if (isReceiving && !_wasReceiving) setState(() => _index = 0); // 받기 탭
-    _wasReceiving = isReceiving;
+    final progress = _receiving.value;
+    // 작은 파일은 받는 중인 상태 없이 완료만 올 수 있다
+    if (progress != null && !_wasReceiving) setState(() => _index = 0); // 받기 탭
+    _wasReceiving = progress?.done == false;
   }
 
   Future<void> _proposeUpdate() async {

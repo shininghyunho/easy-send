@@ -881,8 +881,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ReceiveProgress dco_decode_receive_progress(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return ReceiveProgress(
       fromAlias: dco_decode_String(arr[0]),
       fromDeviceType: dco_decode_String(arr[1]),
@@ -891,6 +891,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       fileName: dco_decode_String(arr[4]),
       receivedBytes: dco_decode_i_64(arr[5]),
       totalBytes: dco_decode_i_64(arr[6]),
+      done: dco_decode_bool(arr[7]),
     );
   }
 
@@ -1250,6 +1251,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_fileName = sse_decode_String(deserializer);
     var var_receivedBytes = sse_decode_i_64(deserializer);
     var var_totalBytes = sse_decode_i_64(deserializer);
+    var var_done = sse_decode_bool(deserializer);
     return ReceiveProgress(
       fromAlias: var_fromAlias,
       fromDeviceType: var_fromDeviceType,
@@ -1258,6 +1260,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       fileName: var_fileName,
       receivedBytes: var_receivedBytes,
       totalBytes: var_totalBytes,
+      done: var_done,
     );
   }
 
@@ -1675,6 +1678,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.fileName, serializer);
     sse_encode_i_64(self.receivedBytes, serializer);
     sse_encode_i_64(self.totalBytes, serializer);
+    sse_encode_bool(self.done, serializer);
   }
 
   @protected

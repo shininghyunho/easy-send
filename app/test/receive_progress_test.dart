@@ -66,7 +66,8 @@ class _FakeRustApi implements RustLibApi {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-ReceiveProgress _progress(int received, {String alias = 'galaxy'}) =>
+ReceiveProgress _progress(int received,
+        {String alias = 'galaxy', int total = 1000, bool done = false}) =>
     ReceiveProgress(
       fromAlias: alias,
       fromDeviceType: 'mobile',
@@ -74,7 +75,8 @@ ReceiveProgress _progress(int received, {String alias = 'galaxy'}) =>
       fileCount: 5,
       fileName: 'trip.mp4',
       receivedBytes: received,
-      totalBytes: 1000,
+      totalBytes: total,
+      done: done,
     );
 
 void main() {
@@ -144,7 +146,7 @@ void main() {
     expect(await answer, isFalse);
   });
 
-  testWidgets('받는 동안 진행률을 보여주고, 끝나거나 끊기면 대기로 돌아간다', (tester) async {
+  testWidgets('받는 동안 진행률을 보여주고, 취소되거나 끊기면 대기로 돌아간다', (tester) async {
     await pumpApp(tester);
     expect(find.text('수신 대기 중'), findsOneWidget);
 
@@ -160,10 +162,77 @@ void main() {
     expect(find.text('받는 중 (4/5)'), findsOneWidget);
     expect(find.text('수신 대기 중'), findsNothing);
 
-    // Rust는 완료·취소·연결 끊김을 모두 null로 알린다
+    // Rust는 취소와 연결 끊김을 null로 알린다
     await receive(tester, null);
     expect(find.text('수신 대기 중'), findsOneWidget);
     expect(find.text('100%'), findsNothing);
+  });
+
+  // 작은 파일은 받는 중 이벤트 없이 완료만 올 수 있다. 빈 파일은 전체 크기가 0이다
+  for (final (name, before, total) in [
+    ('받는 중 이벤트가 온 뒤', _progress(500), 1000),
+    ('완료 이벤트만 와도', null, 1000),
+    ('빈 파일이어도', null, 0),
+  ]) {
+    testWidgets('$name 다 받으면 비행기가 도착점으로 가고 5초 뒤 대기로 돌아간다', (tester) async {
+      // 타이머가 테스트의 가짜 시간을 따르도록 여기서 만든다
+      controller = await AppController.start();
+      await pumpApp(tester);
+      double planeRight() => tester.getRect(find.byIcon(Icons.flight)).right;
+      double pathRight() => tester.getRect(find.byType(FlightPath)).right;
+      if (before != null) await receive(tester, before);
+
+      api.receiving.add(_progress(total, total: total, done: true));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('받기 완료'), findsOneWidget);
+      expect(find.text('파일 5개 · $total B'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(planeRight(), lessThan(pathRight() - 1));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(planeRight(), moreOrLessEquals(pathRight()));
+
+      await tester.pump(const Duration(milliseconds: 4699));
+      expect(find.text('받기 완료'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(find.text('수신 대기 중'), findsOneWidget);
+    });
+  }
+
+  testWidgets('완료 표시 중에 새로 받기 시작하면 이전 타이머가 진행률을 지우지 않는다',
+      (tester) async {
+    // 타이머가 테스트의 가짜 시간을 따르도록 여기서 만든다
+    controller = await AppController.start();
+    await pumpApp(tester);
+    await receive(tester, _progress(1000, done: true));
+    await receive(tester, _progress(500));
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('50%'), findsOneWidget);
+  });
+
+  testWidgets('완료만 와도 받기 탭으로 이동하고, 받는 중에 옮긴 탭은 완료돼도 그대로 둔다',
+      (tester) async {
+    int selectedTab() =>
+        tester.widget<GlassNavBar>(find.byType(GlassNavBar)).selectedIndex;
+    Future<void> openSendTab() async {
+      await tester.tap(find.text('보내기').last);
+      await tester.pumpAndSettle();
+      expect(selectedTab(), 1);
+    }
+
+    await pumpApp(tester);
+    await openSendTab();
+    await receive(tester, _progress(1000, done: true));
+    expect(selectedTab(), 0);
+
+    await openSendTab();
+    await receive(tester, _progress(0));
+    expect(selectedTab(), 0);
+
+    await openSendTab();
+    await receive(tester, _progress(1000, done: true));
+    expect(selectedTab(), 1);
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('받기 시작하면 받기 탭으로 이동하고, 받는 중에 옮긴 탭은 그대로 둔다', (tester) async {

@@ -217,6 +217,7 @@ class ReceiveProgress {
   final String fileName;
   final PlatformInt64 receivedBytes;
   final PlatformInt64 totalBytes;
+  final bool done;
 
   const ReceiveProgress({
     required this.fromAlias,
@@ -226,6 +227,7 @@ class ReceiveProgress {
     required this.fileName,
     required this.receivedBytes,
     required this.totalBytes,
+    required this.done,
   });
 
   @override
@@ -236,7 +238,8 @@ class ReceiveProgress {
       fileCount.hashCode ^
       fileName.hashCode ^
       receivedBytes.hashCode ^
-      totalBytes.hashCode;
+      totalBytes.hashCode ^
+      done.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -249,7 +252,8 @@ class ReceiveProgress {
           fileCount == other.fileCount &&
           fileName == other.fileName &&
           receivedBytes == other.receivedBytes &&
-          totalBytes == other.totalBytes;
+          totalBytes == other.totalBytes &&
+          done == other.done;
 }
 
 class SavedFileEvent {

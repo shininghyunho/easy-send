@@ -118,15 +118,15 @@ void main() {
     expect(savedEvents.single.path, saved.path);
 
     // 마지막 값만 전달하므로 중간 값의 개수는 매번 다르다
-    while (receiveEvents.last != null && DateTime.now().isBefore(deadline)) {
+    while (receiveEvents.last?.done != true && DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
-    expect(receiveEvents.last, isNull);
-    final progress = receiveEvents.nonNulls.last;
+    final progress = receiveEvents.last!;
+    expect(progress.done, isTrue);
     expect(progress.fromAlias, 'cli-peer');
     expect(progress.fileName, 'sample.bin');
     expect((progress.fileIndex, progress.fileCount), (0, 1));
-    expect(progress.receivedBytes, inInclusiveRange(0, payload.length));
+    expect(progress.receivedBytes, payload.length);
     expect(progress.totalBytes, payload.length);
 
     final trusted =
