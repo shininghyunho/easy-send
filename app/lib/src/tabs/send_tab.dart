@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,11 +51,15 @@ class SendTab extends ConsumerWidget {
           ],
           tickets: [
             for (final device in devices)
-              _deviceTicket(
-                device,
-                shared.isLoading
-                    ? null
-                    : () => _pickAndSend(context, ref, device),
+              _DropTicket(
+                onDrop: (paths) => _sendDropped(context, ref, device, paths),
+                builder: (highlighted) => _deviceTicket(
+                  device,
+                  highlighted,
+                  shared.isLoading
+                      ? null
+                      : () => _pickAndSend(context, ref, device),
+                ),
               ),
           ],
         );
@@ -61,8 +67,10 @@ class SendTab extends ConsumerWidget {
     );
   }
 
-  ListTicket _deviceTicket(DeviceSnapshot device, VoidCallback? onSend) =>
+  ListTicket _deviceTicket(
+          DeviceSnapshot device, bool highlighted, VoidCallback? onSend) =>
       ListTicket(
+        highlighted: highlighted,
         icon: deviceIcon(device.deviceType),
         title: device.alias,
         subtitle: '${device.ip}:${device.port}',
@@ -86,8 +94,21 @@ class SendTab extends ConsumerWidget {
     ];
   }
 
+  Future<void> _sendDropped(BuildContext context, WidgetRef ref,
+      DeviceSnapshot device, List<String> paths) async {
+    final files = paths.where(FileSystemEntity.isFileSync).map(File.new);
+    if (files.length < paths.length) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('폴더는 보낼 수 없습니다')));
+    }
+    if (files.isEmpty) return;
+    await _pickAndSend(context, ref, device, files.toList());
+  }
+
+  /// [dropped]가 없으면 공유받은 파일을, 그것도 없으면 선택 창에서 고른다.
   Future<void> _pickAndSend(
-      BuildContext context, WidgetRef ref, DeviceSnapshot device) async {
+      BuildContext context, WidgetRef ref, DeviceSnapshot device,
+      [List<File>? dropped]) async {
     final controller = ref.read(appControllerProvider);
     final progress = ref.read(sendControllerProvider);
     if (progress?.inFlight == true) {
@@ -96,7 +117,8 @@ class SendTab extends ConsumerWidget {
       return;
     }
     final shared = ref.read(sharedFilesProvider).value ?? const [];
-    final files = shared.isNotEmpty ? shared : await _pickFiles();
+    final files =
+        dropped ?? (shared.isNotEmpty ? shared : await _pickFiles());
     if (files.isEmpty) return;
 
     if (await controller.isTrusted(device.fingerprint) == false) {
@@ -119,6 +141,38 @@ class SendTab extends ConsumerWidget {
         .whereType<String>()
         .map(File.new)
         .toList();
+  }
+}
+
+/// 데스크톱에서 파일을 끌어다 놓을 수 있는 영역.
+class _DropTicket extends StatefulWidget {
+  const _DropTicket({required this.onDrop, required this.builder});
+
+  final void Function(List<String> paths) onDrop;
+  final Widget Function(bool highlighted) builder;
+
+  @override
+  State<_DropTicket> createState() => _DropTicketState();
+}
+
+class _DropTicketState extends State<_DropTicket> {
+  bool _over = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.windows;
+    return DropTarget(
+      // desktop_drop은 위치만 비교하므로 숨은 탭이나 확인 창 뒤에서는 끈다
+      enable: desktop &&
+          Visibility.of(context) &&
+          (ModalRoute.of(context)?.isCurrent ?? true),
+      onDragEntered: (_) => setState(() => _over = true),
+      onDragExited: (_) => setState(() => _over = false),
+      onDragDone: (details) =>
+          widget.onDrop(details.files.map((f) => f.path).toList()),
+      child: widget.builder(_over),
+    );
   }
 }
 
