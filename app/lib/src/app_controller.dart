@@ -10,7 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'device_name.dart';
 import 'rust/api/easy_send.dart';
 
-/// Android는 MulticastLock(S2)·받은 파일 저장(S3), macOS는 저장 폴더 권한 보관을 맡는 네이티브 채널.
+/// Android는 MulticastLock(S2)·받은 파일 저장(S3), macOS는 저장 폴더 권한 보관과 창 꺼내기를 맡는 네이티브 채널.
 const _native = MethodChannel('easy_send/native');
 
 /// MediaStore가 Download/에 쓴 파일의 실제 공개 경로 (표시용).
@@ -254,6 +254,10 @@ class AppController extends ChangeNotifier {
   }
 
   Future<bool> _onApproval(ApprovalRequest request) async {
+    // macOS는 창이 완전히 가려지면 화면을 그리지 않아 승인 창도 뜨지 않는다
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      unawaited(_native.invokeMethod('showWindow'));
+    }
     final approved = await approvalHandler?.call(request) ?? false;
     // 승인 시 Rust가 TOFU 기록을 남기므로 캐시를 따라간다
     if (approved) unawaited(_refreshTrusted());
