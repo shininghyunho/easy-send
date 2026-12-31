@@ -1,8 +1,48 @@
-# easy-send
+<div align="center">
 
-같은 Wi-Fi(LAN) 안의 기기끼리 **서버 없이** 파일을 직접 주고받는 앱(LocalSend 클론). 프로토콜을 직접 설계·구현하며 학습하는 것이 목적인 개인 프로젝트로, UI는 Flutter, 프로토콜 코어는 Rust로 되어 있다. macOS·Android에서 실기기 검증을 마쳤다.
+# <img src="app/assets/icon/icon_macos.svg" width="56" align="center" alt=""> easy-send
 
-"서버 없음"은 서버가 없다는 뜻이 아니라 **서버가 각 기기 안에 내장**되어 외부 인프라·인터넷 없이 LAN 직통으로 전송된다는 뜻이다. 모든 기기가 송신·수신 양쪽 다 가능한 대칭 구조다.
+같은 Wi-Fi 안의 기기끼리 서버 없이 파일을 주고받습니다.<br>
+**파일은 인터넷을 거치지 않습니다.**
+
+[**Android APK 받기**](https://github.com/shininghyunho/easy-send/releases/download/v0.3.1/easy-send-v0.3.1-android.apk)
+
+<img src="docs/resource/transfer.gif" width="700" alt="받을 기기를 고르고 승인하면 파일이 전송되는 화면">
+
+## 같은 Wi-Fi면 알아서 찾기
+
+<img src="docs/resource/send.png" width="300" alt="보내기 탭에 발견된 기기가 나온 화면">
+
+## 승인해야 받습니다
+
+<img src="docs/resource/receive.png" width="600" alt="받기 탭과 받은 파일 목록">
+
+## 갤러리에서 바로 보내기 (Android)
+
+<img src="docs/resource/share.gif" width="300" alt="갤러리에서 공유를 눌러 easy-send로 사진을 보내는 화면">
+
+## 이름은 주사위로
+
+<img src="docs/resource/name.gif" width="300" alt="설정에서 주사위를 눌러 기기 이름을 바꾸는 화면">
+
+## 목록에 안 보이면 IP 직접 입력
+
+<img src="docs/resource/settings.png" width="300" alt="설정 탭의 IP 직접 입력">
+
+## 어떤 기기에서 되나요
+
+<img src="docs/resource/devices.svg" width="600" alt="Android 7.0 이상, macOS 12 이상, Windows">
+
+세 가지 기기끼리 어느 쪽에서든 보내고 받을 수 있습니다.<br>
+iPhone·iPad·Linux는 지원하지 않습니다.
+
+## 어떻게 전송되나요
+
+<img src="docs/resource/flow.svg" width="600" alt="보내는 기기에서 공유기를 거쳐 받는 기기로 파일이 전송되는 그림">
+
+[찾는 방법](docs/adr/002-%ED%83%90%EC%83%89-%EB%A9%80%ED%8B%B0%EC%BA%90%EC%8A%A4%ED%8A%B8-%EC%A7%81%EC%A0%91%EA%B5%AC%ED%98%84-%EB%B8%8C%EB%A1%9C%EB%93%9C%EC%BA%90%EC%8A%A4%ED%8A%B8-%EB%B3%91%ED%96%89.md) · [승인과 신뢰](docs/adr/004-%EC%8B%A0%EB%A2%B0%EB%AA%A8%EB%8D%B8-TOFU-%EC%A7%80%EB%AC%B8%EC%9D%B4-%EA%B8%B0%EA%B8%B0ID.md) · [HTTPS](docs/adr/003-%EC%B2%98%EC%9D%8C%EB%B6%80%ED%84%B0-%EC%9E%90%EC%B2%B4%EC%84%9C%EB%AA%85-HTTPS.md) · [공유기를 거치는 이유](docs/adr/010-Wi-Fi-Direct-%EB%8C%80%EC%8B%A0-LAN.md)
+
+</div>
 
 ## 설치하기
 
