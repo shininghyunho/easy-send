@@ -45,4 +45,4 @@ GitHub에서 실행해야 하면 Actions 화면의 CI에서 **Run workflow**를 
 **잃는 것 / 지켜야 할 것**
 
 - PR 화면에서는 macOS 전용 테스트를 실행했는지 알 수 없다. `flutter-macos`는 건너뜀으로 표시된다.
-- Windows 테스트와 앱 빌드는 Mac에서 실행할 수 없으므로 CI에 그대로 둔다.
+- Windows 테스트와 앱 빌드는 Mac에서 실행할 수 없으므로 CI에 그대로 둔다. 앱 빌드는 이후 master에서만 하도록 바꿨다([ADR-013](013-PR-CI-시간-단축.md)).
