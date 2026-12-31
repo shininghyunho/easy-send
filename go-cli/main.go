@@ -172,7 +172,7 @@ func cmdSend(args []string) error {
 		}
 	}
 
-	sender := transfer.NewSender(target.Addr(), target.Fingerprint, self)
+	sender := transfer.NewSender(target.Addr(), target.Fingerprint, identity, self)
 	fmt.Printf("%s에게 전송 요청 — 수신자 승인 대기 중 (최대 60초)…\n", target.Alias)
 	session, err := sender.PrepareUpload(files)
 	if err != nil {

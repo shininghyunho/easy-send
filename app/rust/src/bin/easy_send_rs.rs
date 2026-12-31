@@ -159,7 +159,7 @@ async fn cmd_send(args: &[String]) -> Result<()> {
         );
     }
 
-    let sender = Arc::new(Sender::new(&target.addr(), &target.info.fingerprint, self_info));
+    let sender = Arc::new(Sender::new(&target.addr(), &target.info.fingerprint, &identity, self_info)?);
     println!("{}에게 전송 요청 — 수신자 승인 대기 중 (최대 60초)…", target.info.alias);
     let session = sender.prepare_upload(files.clone()).await?;
 

@@ -1,11 +1,16 @@
 // 4.4 보안 — 기기 ID = 자체서명 인증서 지문(SHA-256 hex), TOFU 신뢰 목록
 use anyhow::{Context, Result};
-use rustls::pki_types::CertificateDer;
+use rustls::client::danger::HandshakeSignatureValid;
+use rustls::crypto::CryptoProvider;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, UnixTime};
+use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
+use rustls::{DigitallySignedStruct, DistinguishedName, SignatureScheme};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
@@ -57,12 +62,79 @@ impl Identity {
     }
 
     pub fn server_config(&self) -> Result<rustls::ServerConfig> {
+        let (cert_chain, key) = self.cert_and_key()?;
+        let config = rustls::ServerConfig::builder()
+            .with_client_cert_verifier(Arc::new(OptionalClientCert {
+                provider: rustls::crypto::ring::default_provider(),
+            }))
+            .with_single_cert(cert_chain, key)?;
+        Ok(config)
+    }
+
+    pub fn cert_and_key(&self) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)> {
         let key = rustls_pemfile::private_key(&mut self.key_pem.as_bytes())?
             .context("key.pem에 키가 없습니다")?;
-        let config = rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(vec![CertificateDer::from(self.cert_der.clone())], key)?;
-        Ok(config)
+        Ok((vec![CertificateDer::from(self.cert_der.clone())], key))
+    }
+}
+
+// 보내는 쪽에 인증서를 요청하되, 인증서를 제시하지 않는 이전 버전도 연결은 받는다.
+// 여기서는 개인키를 가졌는지(서명)만 확인하고, 지문 비교는 recv의 handle_prepare가 한다
+#[derive(Debug)]
+struct OptionalClientCert {
+    provider: CryptoProvider,
+}
+
+impl ClientCertVerifier for OptionalClientCert {
+    fn client_auth_mandatory(&self) -> bool {
+        false
+    }
+
+    fn root_hint_subjects(&self) -> &[DistinguishedName] {
+        &[]
+    }
+
+    fn verify_client_cert(
+        &self,
+        _end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _now: UnixTime,
+    ) -> std::result::Result<ClientCertVerified, rustls::Error> {
+        Ok(ClientCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
     }
 }
 
