@@ -1,6 +1,7 @@
 <div align="center">
 
-# <img src="app/assets/icon/icon_macos.svg" width="56" align="center" alt=""> easy-send
+# <img src="app/assets/icon/icon_macos.svg" width="56" align="center" alt=""> 
+# easy-send
 
 같은 Wi-Fi 안의 기기끼리 서버 없이 파일을 주고받습니다.<br>
 **파일은 인터넷을 거치지 않습니다.**
