@@ -20,7 +20,7 @@ v0.1.1 이하가 설치돼 있으면 서명 키가 달라 덮어 설치할 수 �
 
 ### Windows
 
-v0.3.0에는 Windows용 파일이 없다. 다음 릴리스부터 [릴리스 페이지](https://github.com/shininghyunho/easy-send/releases/latest)에 `-windows.zip`으로 끝나는 파일이 첨부된다.
+[릴리스 페이지](https://github.com/shininghyunho/easy-send/releases/latest)에서 `-windows.zip`으로 끝나는 파일을 사용한다.
 
 1. 위 파일을 내려받는다.
 2. 파일을 마우스 오른쪽 버튼으로 눌러 **압축 풀기**를 고른다. 압축 파일 안에서 바로 실행하지 않는다.
