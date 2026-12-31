@@ -1,9 +1,12 @@
 name: CI
 
 on:
+  # 문서만 바뀌면 실행하지 않는다
   pull_request:
+    paths-ignore: ['**.md', 'docs/**']
   push:
     branches: [master]
+    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
 
 permissions:
@@ -72,9 +75,12 @@ jobs:
       - run: cargo test --locked
         working-directory: app/rust
         timeout-minutes: 10
+      # 약 3분이 걸려 PR에서는 하지 않고, 머지한 뒤 master에서 확인한다
       - run: flutter build windows --release
+        if: github.event_name != 'pull_request'
       # Windows PC에서 개발 도구 없이 실행해 볼 수 있게 올린다
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
         with:
           name: easy-send-windows
           path: app/build/windows/x64/runner/Release
