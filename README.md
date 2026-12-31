@@ -12,7 +12,7 @@
 
 Android 7.0 이상에서 설치할 수 있다.
 
-1. 휴대폰에서 [easy-send-v0.3.0-android.apk](https://github.com/shininghyunho/easy-send/releases/download/v0.3.0/easy-send-v0.3.0-android.apk)를 내려받는다.
+1. 휴대폰에서 [easy-send-v0.3.1-android.apk](https://github.com/shininghyunho/easy-send/releases/download/v0.3.1/easy-send-v0.3.1-android.apk)를 내려받는다.
 2. 내려받은 파일을 연다. 출처를 알 수 없는 앱의 설치를 허용할지 물으면 허용한다.
 3. **설치**를 누른다.
 
@@ -37,13 +37,13 @@ macOS 12 이상이면 Intel Mac과 Apple Silicon Mac 모두 같은 파일로 설
 2. 아래 명령을 전부 복사해 붙여넣고 Enter를 누른다. 앱을 내려받아 응용 프로그램 폴더에 설치하고 실행한다.
 
 ```bash
-curl -fL -o /tmp/easy-send.zip https://github.com/shininghyunho/easy-send/releases/download/v0.3.0/easy-send-v0.3.0-macos.zip &&
+curl -fL -o /tmp/easy-send.zip https://github.com/shininghyunho/easy-send/releases/download/v0.3.1/easy-send-v0.3.1-macos.zip &&
 rm -rf /Applications/easy_send_app.app &&
 ditto -x -k /tmp/easy-send.zip /Applications &&
 open /Applications/easy_send_app.app
 ```
 
-이미 설치돼 있으면 기존 앱을 지우고 v0.3.0으로 교체한다. 실행 중이라면 먼저 앱을 종료한다.
+이미 설치돼 있으면 기존 앱을 지우고 v0.3.1로 교체한다. 실행 중이라면 먼저 앱을 종료한다.
 
 ### 첫 실행
 
