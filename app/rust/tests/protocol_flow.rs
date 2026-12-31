@@ -25,12 +25,13 @@ struct TestReceiver {
 }
 
 impl TestReceiver {
-    // 받는 중이면 받은 바이트, 대기로 돌아간 알림이면 None
+    // 받는 중이거나 다 받았으면 받은 바이트, 취소·끊김 알림이면 None
     fn received_bytes(&self) -> Vec<Option<u64>> {
         let log = self.progress.lock().unwrap();
         log.iter().map(|p| p.as_ref().map(|p| p.received_bytes)).collect()
     }
 
+    // 취소·끊김으로 대기로 돌아갈 때까지 기다린다. 완료 알림은 여기에 해당하지 않는다
     async fn wait_until_idle(&self) {
         tokio::time::timeout(Duration::from_secs(5), async {
             while matches!(self.progress.lock().unwrap().last(), Some(None)) == false {
@@ -409,9 +410,9 @@ async fn fingerprint_mismatch_aborts_connection() {
     assert!(result.is_err());
 }
 
-// 진행률은 파일이 바뀌어도 이어지고, 마지막 파일이 끝나면 대기로 돌아간다
+// 진행률은 파일이 바뀌어도 이어지고, 마지막 파일까지 받으면 완료를 한 번 알린다
 #[tokio::test]
-async fn progress_accumulates_over_files_then_returns_to_idle() {
+async fn progress_accumulates_over_files_then_reports_done() {
     let rx = start_receiver(true, None).await;
     let (sender, tx_dir) = sender_for(&rx);
     let a = vec![1u8; 3 << 20];
@@ -429,12 +430,11 @@ async fn progress_accumulates_over_files_then_returns_to_idle() {
             .await
             .unwrap();
     }
-    rx.wait_until_idle().await;
 
     let total = (a.len() + b.len()) as u64;
     let bytes = rx.received_bytes();
     assert_eq!(bytes.first(), Some(&Some(0)));
-    assert_eq!(bytes[bytes.len() - 2..], [Some(total), None]);
+    assert_eq!(bytes[bytes.len() - 2..], [Some(total), Some(total)]);
     let received: Vec<u64> = bytes.into_iter().flatten().collect();
     assert!(received.windows(2).all(|w| w[0] <= w[1]), "{received:?}");
     // 3MB를 1MB마다 알리므로 중간 진행률이 있어야 한다
@@ -445,7 +445,9 @@ async fn progress_accumulates_over_files_then_returns_to_idle() {
     assert_eq!((first.from_alias.as_str(), first.from_device_type.as_str()), ("tx", "desktop"));
     assert_eq!((first.file_name.as_str(), first.file_index, first.file_count), ("a.bin", 0, 2));
     assert_eq!(first.total_bytes, total);
-    let last = log[log.len() - 2].as_ref().unwrap();
+    let done: Vec<bool> = log.iter().map(|p| p.as_ref().unwrap().done).collect();
+    assert_eq!(done.iter().position(|&d| d), Some(log.len() - 1), "{done:?}");
+    let last = log.last().unwrap().as_ref().unwrap();
     assert_eq!((last.file_name.as_str(), last.file_index), ("b.txt", 1));
 }
 

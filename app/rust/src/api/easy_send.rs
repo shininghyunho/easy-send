@@ -64,6 +64,7 @@ pub struct ReceiveProgress {
     pub file_name: String,
     pub received_bytes: i64,
     pub total_bytes: i64,
+    pub done: bool,
 }
 
 pub struct TrustedDeviceView {
@@ -239,6 +240,7 @@ pub async fn node_start(
             file_name: p.file_name,
             received_bytes: p.received_bytes as i64,
             total_bytes: p.total_bytes as i64,
+            done: p.done,
         }));
     });
 
@@ -358,7 +360,8 @@ pub async fn node_approval_ended_events(sink: StreamSink<u32>) -> Result<()> {
     Ok(())
 }
 
-// 받는 중이면 진행률, 아니면 None. 화면이 느려도 밀리지 않도록 최신 값만 보낸다
+// 받는 중이거나 다 받았으면 진행률, 아니면 None. 화면이 느려도 밀리지 않도록 최신 값만 보내므로
+// 작은 파일은 받는 중인 값 없이 완료만 전달될 수 있다
 pub async fn node_receive_events(sink: StreamSink<Option<ReceiveProgress>>) -> Result<()> {
     let mut rx = current()?.receiving_rx.clone();
     tokio::spawn(async move {

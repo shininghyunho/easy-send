@@ -27,7 +27,8 @@ class FlightPath extends StatelessWidget {
     final jump = progress == 0 || MediaQuery.disableAnimationsOf(context);
     return ExcludeSemantics(
       child: TweenAnimationBuilder(
-        tween: Tween<double>(end: progress),
+        // 완료 상태로 처음 나타나도 출발점에서 날아간다
+        tween: Tween<double>(begin: 0, end: progress),
         duration: jump ? Duration.zero : const Duration(milliseconds: 300),
         builder: (context, value, plane) => CustomPaint(
           painter: _FlightLinePainter(value),

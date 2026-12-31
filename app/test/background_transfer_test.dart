@@ -28,6 +28,18 @@ const _receiving = ReceiveProgress(
   fileName: 'a.txt',
   receivedBytes: 5,
   totalBytes: 10,
+  done: false,
+);
+
+const _received = ReceiveProgress(
+  fromAlias: 'my-mac',
+  fromDeviceType: 'desktop',
+  fileIndex: 0,
+  fileCount: 1,
+  fileName: 'a.txt',
+  receivedBytes: 10,
+  totalBytes: 10,
+  done: true,
 );
 
 class _Paths extends PathProviderPlatform {
@@ -160,24 +172,25 @@ void main() {
     return container;
   }
 
-  test('받는 동안만 서비스를 실행한다', () async {
-    await AppController.start(android: true);
-    expect(serviceRunning, isFalse);
+  for (final (name, ended) in [('완료', _received), ('취소·끊김', null)]) {
+    test('받는 동안만 서비스를 실행하고 $name이면 끈다', () async {
+      await AppController.start(android: true);
+      expect(serviceRunning, isFalse);
 
-    await receive(_receiving);
-    expect(serviceRunning, isTrue);
+      await receive(_receiving);
+      expect(serviceRunning, isTrue);
 
-    // Rust는 완료·취소·연결 끊김을 모두 null로 알린다
-    await receive(null);
-    await settle();
-    expect(serviceRunning, isFalse);
-  });
+      await receive(ended);
+      await settle();
+      expect(serviceRunning, isFalse);
+    });
+  }
 
   test('받기가 끝난 뒤에도 저장 폴더로 옮기는 동안은 서비스를 유지한다', () async {
     final controller = await AppController.start(android: true);
     await receive(_receiving);
     // Rust는 받기가 끝난 것을 파일이 저장된 것보다 먼저 알린다
-    await receive(null);
+    await receive(_received);
     api.saved.add(
         SavedFileEvent(path: '${base.path}/inbox/a.txt', fromAlias: 'my-mac'));
     await settle();

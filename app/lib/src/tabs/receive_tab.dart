@@ -103,12 +103,21 @@ class _ReceiveTicket extends StatelessWidget {
                 deviceType: progress.fromDeviceType,
               ),
               to: (alias: alias, deviceType: controller.deviceType),
-              progress:
-                  transferRatio(progress.receivedBytes, progress.totalBytes),
-              caption: '받는 중 (${progress.fileIndex + 1}/${progress.fileCount})',
-              fileName: progress.fileName,
-              sizeText: '${formatBytes(progress.receivedBytes)} / '
-                  '${formatBytes(progress.totalBytes)}',
+              // 빈 파일만 받아도 끝나면 1이다
+              progress: progress.done
+                  ? 1
+                  : transferRatio(progress.receivedBytes, progress.totalBytes),
+              headline: progress.done ? '받기 완료' : null,
+              headlineColor: Theme.of(context).colorScheme.primary,
+              caption: progress.done
+                  ? '파일 ${progress.fileCount}개 · '
+                      '${formatBytes(progress.totalBytes)}'
+                  : '받는 중 (${progress.fileIndex + 1}/${progress.fileCount})',
+              fileName: progress.done ? null : progress.fileName,
+              sizeText: progress.done
+                  ? null
+                  : '${formatBytes(progress.receivedBytes)} / '
+                      '${formatBytes(progress.totalBytes)}',
               footer: ConstrainedBox(
                 constraints: BoxConstraints(
                     maxWidth: isWideLayout(context) ? double.infinity : 110),

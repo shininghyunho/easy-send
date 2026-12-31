@@ -50,9 +50,10 @@ pub struct IncomingProgress {
     pub file_name: String,
     pub received_bytes: u64,
     pub total_bytes: u64,
+    pub done: bool,
 }
 
-// 받는 중이면 Some, 완료·취소·연결 끊김으로 끝나면 None.
+// 받는 중이면 Some, 모두 받으면 done이 true인 Some, 취소·연결 끊김으로 끝나면 None.
 // 순서가 바뀌지 않도록 상태 잠금을 쥔 채 호출하므로 콜백은 바로 반환해야 한다
 pub type ReceiveFn = Arc<dyn Fn(Option<IncomingProgress>) + Send + Sync>;
 
@@ -106,12 +107,13 @@ impl Shared {
         }
     }
 
-    fn end_session(&self, id: &str) -> bool {
+    fn end_session(&self, id: &str, done: bool) -> bool {
         let mut state = self.state.lock().unwrap();
         match &*state {
             State::Sending(session) if session.id == id => {
+                let last = done.then(|| IncomingProgress { done, ..session.progress.clone() });
                 *state = State::Idle;
-                self.notify(None);
+                self.notify(last);
                 true
             }
             _ => false,
@@ -151,7 +153,7 @@ fn expect_upload(shared: &Arc<Shared>, id: &str, uploads_started: usize) {
     tokio::spawn(async move {
         tokio::time::sleep(shared.idle_timeout).await;
         if shared.with_session(&id, |s| s.uploads_started) == Some(uploads_started) {
-            shared.end_session(&id);
+            shared.end_session(&id, false);
         }
     });
 }
@@ -332,6 +334,7 @@ async fn handle_prepare(
             file_name: String::new(),
             received_bytes: 0,
             total_bytes: prepare.files.values().map(|f| f.size).fold(0, u64::saturating_add),
+            done: false,
         },
         notified_bytes: 0,
         files: prepare.files,
@@ -397,7 +400,7 @@ async fn handle_upload(
             });
             match remaining {
                 Some((0, _)) => {
-                    shared.end_session(&session_id);
+                    shared.end_session(&session_id, true);
                 }
                 Some((_, uploads_started)) => {
                     expect_upload(&shared, &session_id, uploads_started)
@@ -411,7 +414,7 @@ async fn handle_upload(
         }
         Err(_) => {
             // 수신 측 내부 오류(디스크 부족·크기 불일치)와 연결 끊김은 세션째 중단한다 (4.3 코드 500)
-            shared.end_session(&session_id);
+            shared.end_session(&session_id, false);
             status(StatusCode::INTERNAL_SERVER_ERROR)
         }
     }
@@ -427,7 +430,7 @@ async fn handle_cancel(
         .map(query_params)
         .unwrap_or_default();
     let session_id = query.get("sessionId").cloned().unwrap_or_default();
-    if shared.end_session(&session_id) {
+    if shared.end_session(&session_id, false) {
         return status(StatusCode::OK);
     }
     status(StatusCode::NOT_FOUND)
